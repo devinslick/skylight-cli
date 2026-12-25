@@ -1,0 +1,29 @@
+namespace skylight_cli.pkce
+
+/// An OAuth2 PKCE pair (RFC 7636, S256): the verifier is the secret, the
+/// challenge is base64url(SHA-256(verifier)) with padding stripped.
+pub struct PkcePair {
+    verifier: str
+    challenge: str
+}
+
+/// The S256 challenge for a verifier — RFC 7636 appendix B test vector
+/// pins this function in pkce_tests.blood.
+pub fn challenge_for(verifier: str) -> str {
+    let ascii = std.bytes.of_str(verifier)
+    let h = std.crypto.Sha256.new()
+    h.update(ascii.view_of())
+    let digest = h.finish()
+    std.enc.base64_str(digest, std.enc.Base64.UrlNoPad)
+}
+
+/// A fresh verifier/challenge pair. 64 random bytes -> 86 url-safe
+/// base64 characters, well past RFC 7636's 43-character floor.
+pub fn pkce_pair() -> PkcePair needs { std.sys.Random } fails { std.os.Errno } {
+    let raw = std.sys.Random.bytes(64)?
+    let verifier = std.enc.base64_str(raw.view_of(), std.enc.Base64.UrlNoPad)
+    PkcePair {
+        verifier: verifier,
+        challenge: challenge_for(verifier),
+    }
+}

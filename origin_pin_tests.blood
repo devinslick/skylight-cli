@@ -1,0 +1,74 @@
+namespace skylight_cli.origin_pin
+
+test "skylight https hosts and subdomains are allowed" {
+    assert is_allowed_with("https://ourskylight.com/auth/session", ["ourskylight.com"], ["https"])
+    assert is_allowed_with("https://app.ourskylight.com/auth/session", ["ourskylight.com"], ["https"])
+    assert is_allowed_with("https://OURSkylight.com:443/auth/session", ["ourskylight.com"], ["https"])
+    assert is_allowed_with("https://ourskylight.com:8443/auth/session", ["ourskylight.com"], ["https"])
+}
+
+test "a scheme outside the pin is refused" {
+    assert signin_refusal("http://ourskylight.com/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("scheme http is not allowed")
+    assert signin_refusal("file:///etc/passwd", ["ourskylight.com"], ["https"])
+        == .Some("scheme file is not allowed")
+    assert signin_refusal("javascript:alert(1)", ["ourskylight.com"], ["https"])
+        == .Some("scheme javascript is not allowed")
+    assert signin_refusal("not a url", ["ourskylight.com"], ["https"])
+        == .Some("an unparseable URL")
+}
+
+test "hosts outside the pin are refused" {
+    assert signin_refusal("http://127.0.0.1:8123/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("scheme http is not allowed")
+    assert signin_refusal("https://localhost/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unexpected host")
+    assert signin_refusal("https://notourskylight.com/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unexpected host")
+    assert signin_refusal("https://ourskylight.com.evil.example/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unexpected host")
+    assert signin_refusal("https://skylight.com/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unexpected host")
+    assert signin_refusal("https://ourskylight.com./auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unexpected host")
+    assert signin_refusal("https://xn--urskylight-xx0a.com/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unexpected host")
+    assert signin_refusal("https://[::ffff:evil.example]/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unparseable URL")
+    // WHATWG skips extra slashes for special schemes: the authority is "auth".
+    assert signin_refusal("https:///auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unexpected host")
+}
+
+test "credential-bearing and malformed authorities are refused" {
+    assert signin_refusal("https://ourskylight.com@evil.example/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("a URL with credentials in it")
+    assert signin_refusal("https://ourskylight.com%2F@evil.example/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("a URL with credentials in it")
+    assert signin_refusal("https://user:pw@ourskylight.com/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("a URL with credentials in it")
+    assert signin_refusal("https://ourskylight.com:evil/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("an unparseable URL")
+}
+
+test "control characters are refused on the raw string before parsing" {
+    // WHATWG strips tab/CR/LF during parsing, which would fold these into
+    // allowlisted hosts; the raw-string check must run first.
+    assert signin_refusal("https://evil.example\x00.ourskylight.com/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("a URL with control characters")
+    assert signin_refusal("https://evil.example\t.ourskylight.com/auth/session", ["ourskylight.com"], ["https"])
+        == .Some("a URL with control characters")
+    assert signin_refusal("https://ourskylight.com/auth/session\r", ["ourskylight.com"], ["https"])
+        == .Some("a URL with control characters")
+}
+
+test "the production pin admits exactly the real sign-in host" {
+    assert is_allowed_signin_target("https://ourskylight.com/auth/session")
+    assert is_allowed_signin_target("https://app.ourskylight.com/auth/session")
+    assert is_allowed_signin_target("https://ourskylight.com:443/auth/session")
+    assert !is_allowed_signin_target("https://skylight.com/auth/session")
+    assert !is_allowed_signin_target("http://ourskylight.com/auth/session")
+    assert !is_allowed_signin_target("http://127.0.0.1:8123/auth/session")
+    assert !is_allowed_signin_target("https://user:pw@ourskylight.com/auth/session")
+    assert !is_allowed_signin_target("https://evil.example\x00.ourskylight.com/auth/session")
+}

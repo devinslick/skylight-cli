@@ -1,0 +1,94 @@
+namespace skylight_cli.origin_pin
+
+/// The hosts the sign-in form may be posted to, and the schemes it may use.
+/// Production pins Skylight's own https host; tests pass narrower sets.
+pub fn default_hosts() -> Vec<str> {
+    ["ourskylight.com"]
+}
+
+pub fn default_schemes() -> Vec<str> {
+    ["https"]
+}
+
+/// One plain-ASCII lowercase host-label byte: `a`-`z`, `0`-`9`, `.`, `-`.
+fn is_host_label_byte(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 46 || b == 45
+}
+
+/// Why `url` may not receive a sign-in, as `.Some(reason)`, or `.None` if it
+/// may. Total: every parse failure is a refusal. The host is checked exactly
+/// as WHATWG canonicalized it (std.url lowercases and IDNA-maps the host), so
+/// the name refused here is the name an HTTP client would dial.
+///
+/// Control characters are refused on the RAW string before parsing: the
+/// WHATWG algorithm strips tab/CR/LF, which would turn a refused
+/// "https://host<NUL-or-tab>.ourskylight.com" URL into an allowlisted host.
+pub fn signin_refusal(url: str, hosts: Vec<str>, schemes: Vec<str>) -> Option<str> {
+    if url.contains("\x00") || url.contains("\t") || url.contains("\r") || url.contains("\n") {
+        return .Some("a URL with control characters")
+    }
+    let parsed = parse_url(url)
+    let .Some(u) = parsed else {
+        return .Some("an unparseable URL")
+    }
+    let scheme = u.scheme
+    let scheme_ok = false
+    for i in 0..schemes.len() {
+        if scheme == (schemes.get_cloned(i) ?? "") {
+            scheme_ok = true
+        }
+    }
+    if !scheme_ok {
+        return .Some("scheme ${scheme} is not allowed")
+    }
+    if u.userinfo.len() > 0 {
+        return .Some("a URL with credentials in it")
+    }
+    let host = u.host
+    if host.is_empty() {
+        return .Some("an empty host")
+    }
+    let label_ok = true
+    for i in 0..host.len() {
+        if !is_host_label_byte(host.byte(i)) {
+            label_ok = false
+        }
+    }
+    if !label_ok {
+        return .Some("a host name with unexpected characters")
+    }
+    let matched = false
+    for i in 0..hosts.len() {
+        let h = (hosts.get_cloned(i) ?? "")
+        if host == h {
+            matched = true
+        }
+        let dotted = "."
+        dotted.push(h)
+        if host.ends_with(dotted) {
+            matched = true
+        }
+    }
+    if !matched {
+        return .Some("an unexpected host")
+    }
+    .None
+}
+
+fn parse_url(url: str) -> Option<std.url.Url> {
+    try {
+        .Some(std.url.parse(url)?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+/// Whether `url` is Skylight's own hosted sign-in under the given pin.
+pub fn is_allowed_with(url: str, hosts: Vec<str>, schemes: Vec<str>) -> bool {
+    signin_refusal(url, hosts, schemes) is .None
+}
+
+/// The production pin: https on skylight's own host or a subdomain.
+pub fn is_allowed_signin_target(url: str) -> bool {
+    is_allowed_with(url, default_hosts(), default_schemes())
+}
