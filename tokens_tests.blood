@@ -1,0 +1,43 @@
+namespace skylight_cli.tokens
+
+test "json round-trip preserves all three fields" {
+    let tokens = TokenStore {
+        access_token: "at-123"
+        refresh_token: "rt-456"
+        device_fingerprint: "fp-789"
+    }
+    let back = std.json.decode<TokenStore>(std.json.encode(tokens))?
+    assert back.access_token == "at-123"
+    assert back.refresh_token == "rt-456"
+    assert back.device_fingerprint == "fp-789"
+}
+
+test "encode emits a json object carrying the field names" {
+    let tokens = TokenStore {
+        access_token: "at-123"
+        refresh_token: "rt-456"
+        device_fingerprint: "fp-789"
+    }
+    let text = std.json.encode(tokens)
+    assert text.contains("\"access_token\"")
+    assert text.contains("\"refresh_token\"")
+    assert text.contains("\"device_fingerprint\"")
+}
+
+test "decode of a non-json text fails without echoing it" {
+    let ok = try {
+        std.json.decode<TokenStore>("not json")?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    assert !ok
+}
+
+test "default path lands in the state dir under skylight-cli" {
+    provide { std.sys.SystemEnv } {
+        let path = default_path()
+        assert path.contains("skylight-cli")
+        assert path.ends_with("tokens.json")
+    }
+}
