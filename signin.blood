@@ -719,7 +719,7 @@ pub fn exchange_authorization_code(move code: str, move code_verifier: str, move
         let parsed = try {
             std.json.decode<OAuthErrBody>(text)?
         } catch {
-            _ => OAuthErrBody { error: .Some("unparseable"), error_description: .Some("") },
+            std.json.Bad { .. } => fail SignInError.Auth { detail: "Code exchange failed with HTTP ${resp.status}: ${body_hint(text)}" },
         }
         let err_name = (parsed.error ?? "non-OAuth error")
         let err_desc = (parsed.error_description ?? body_hint(text))
