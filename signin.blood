@@ -662,6 +662,14 @@ pub struct TokenReply {
     refresh_token: Option<str>
 }
 
+/// OAuth error documents name the failure ("invalid_grant" + description)
+/// and never carry tokens, so their fields are safe to surface.
+@derive(std.Json)
+pub struct OAuthErrBody {
+    error: Option<str>
+    error_description: Option<str>
+}
+
 /// Describe a body by length and leading byte class — never by content.
 pub fn body_hint(text: str) -> str {
     let size = text.len()
@@ -708,7 +716,14 @@ pub fn exchange_authorization_code(move code: str, move code_verifier: str, move
         } catch {
             _ => fail SignInError.Network { detail: "Code exchange: reading the failure body failed" },
         }
-        fail SignInError.Auth { detail: "Code exchange failed with HTTP ${resp.status}: ${body_hint(text)}" }
+        let parsed = try {
+            std.json.decode<OAuthErrBody>(text)?
+        } catch {
+            _ => OAuthErrBody { error: .None, error_description: .None },
+        }
+        let err_name = (parsed.error ?? "non-OAuth error")
+        let err_desc = (parsed.error_description ?? body_hint(text))
+        fail SignInError.Auth { detail: "Code exchange failed with HTTP ${resp.status}: ${err_name}: ${err_desc}" }
     }
     let text = try {
         resp.text()?
