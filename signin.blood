@@ -7,10 +7,12 @@ pub const OAUTH_REDIRECT_URI: str = "https://ourskylight.com/welcome"
 pub const OAUTH_CLIENT_ID: str = "skylight-mobile"
 
 /// A held verification challenge: the form exactly as Skylight showed it
-/// (hidden token included) and the page it was shown on.
+/// (hidden token included), the page it was shown on, and the session
+/// cookies the sign-in chain set — the answer POST must reuse them.
 pub struct MfaChallenge {
-    form: Form
-    page_url: str
+    pub form: Form
+    pub page_url: str
+    pub cookies: CookieState
 }
 
 /// Why a sign-in did not complete. `Login` covers everything unexpected —
@@ -299,10 +301,11 @@ pub fn authorize_url(challenge: str) -> str fails { std.Malformed } {
 }
 
 /// Where a redirect chain ended: either the authorization code, or the
-/// terminal page (its URL and HTML) for the caller to classify.
+/// terminal page (its URL, HTML, and the session cookies the chain set —
+/// the form POST must reuse them for CSRF validation).
 pub enum FollowResult {
     Code { code: str }
-    Page { url: str, html: str }
+    Page { url: str, html: str, cookies: CookieState }
 }
 
 /// One request of a redirect chain. An empty body is a bare GET.
@@ -340,8 +343,8 @@ fn add_str_header(move req: http.ClientRequest, name: str, value: str) -> http.C
 /// `redirect_uri`: the hop that points at it returns the code. Every hop is
 /// pinned (Skylight's own https host) before a byte goes out; a 307/308
 /// carrying the sign-in body is followed only within the same origin.
-fn follow(move hop0: Hop, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>) -> FollowResult needs { http.Client } fails { SignInError } {
-    loop (st = St0 { hop: hop0, n: 0 }) {
+fn follow(move hop0: Hop, move cookies0: CookieState, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>) -> FollowResult needs { http.Client } fails { SignInError } {
+    loop (st = St0 { hop: hop0, n: 0, cookies: cookies0 }) {
         if !skylight_cli.origin_pin.is_allowed_with(st.hop.url, hosts, schemes) {
             fail SignInError.Login { detail: "Refusing to continue the sign-in at an unexpected host" }
         }
@@ -353,9 +356,14 @@ fn follow(move hop0: Hop, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>)
         } else {
             http.ClientRequest.get(st.hop.url)
         }
-        let req = add_str_header(base, "User-Agent", "skylight-cli/0.1.0")?
+        let req = add_str_header(base, "User-Agent", "skylight-cli/0.2.0")?
+        let with_cookies = if st.cookies.raw.len() > 0 {
+            add_str_header(req, "Cookie", st.cookies.raw.clone())?
+        } else {
+            req
+        }
         let req2 = if st.hop.post {
-            let with_ct = add_str_header(req, "Content-Type", "application/x-www-form-urlencoded")?
+            let with_ct = add_str_header(with_cookies, "Content-Type", "application/x-www-form-urlencoded")?
             let with_origin = if st.hop.origin.len() > 0 {
                 add_str_header(with_ct, "Origin", st.hop.origin)?
             } else {
@@ -367,18 +375,26 @@ fn follow(move hop0: Hop, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>)
                 with_origin
             }
         } else {
-            req
+            with_cookies
         }
         let req3 = if st.hop.body.len() > 0 {
             req2.with_bytes_body(st.hop.body.clone())
         } else {
             req2
         }
+        let _ = std.dbg("DBG ${st.hop.url} post=${st.hop.post} body=${st.hop.body.len()}b", std.dbg_site())
         let resp = try {
             http.Client.execute(req3)?
         } catch {
             e => fail SignInError.Network { detail: "the request to the sign-in host failed: ${std.text.show(e)}" },
         }
+        let _ = std.dbg("DBGOUT ${resp.status} setcookies=${resp.headers.get_all("Set-Cookie").len()} loc=${resp.header("Location") ?? "-"}", std.dbg_site())
+        let sent_names: Vec<str> = []
+        for part in st.cookies.raw.split("; ") {
+            sent_names.push(((part.split("=").get_cloned(0) ?? "")).clone())
+        }
+        let _ = std.dbg("DBGCOOK ${join_pairs(sent_names)}", std.dbg_site())
+        let next_cookies = merge_all(st.cookies, resp.headers.get_all("Set-Cookie"))
         if resp.status >= 301 && resp.status <= 308 {
             let location = (resp.header("Location") ?? "")
             if location.len() == 0 {
@@ -397,22 +413,83 @@ fn follow(move hop0: Hop, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>)
                 fail SignInError.Login { detail: "Refusing to forward the sign-in to another host on a 30x redirect" }
             }
             if resp.status >= 307 {
-                continue(St0 { hop: Hop { post: true, url: abs, body: st.hop.body.clone(), origin: st.hop.origin, referer: st.hop.referer }, n: st.n + 1 })
+                continue(St0 { hop: Hop { post: true, url: abs, body: st.hop.body.clone(), origin: st.hop.origin, referer: st.hop.referer }, n: st.n + 1, cookies: next_cookies })
             }
-            continue(St0 { hop: Hop { post: false, url: abs, body: [], origin: "", referer: "" }, n: st.n + 1 })
+            continue(St0 { hop: Hop { post: false, url: abs, body: [], origin: "", referer: "" }, n: st.n + 1, cookies: next_cookies })
         }
         let html = try {
             resp.text()?
         } catch {
-            _ => fail SignInError.Network { detail: "Code exchange: reading the response failed" },
+            _ => fail SignInError.Network { detail: "reading the sign-in page failed" },
         }
-        return FollowResult.Page { url: st.hop.url, html: html }
+        return FollowResult.Page { url: st.hop.url, html: html, cookies: next_cookies }
     }
 }
 
 struct St0 {
     hop: Hop
     n: u64
+    cookies: CookieState
+}
+
+/// Session cookies observed on the sign-in chain ("k=v; k2=v2" — the value
+/// sent back as the Cookie header). Rails binds authenticity_token to the
+/// session cookie, so the form POST must carry the cookies the page set.
+pub struct CookieState {
+    pub raw: str
+}
+
+fn join_pairs(pairs: Vec<str>) -> str {
+    let body = std.bytes.Bytes.new()
+    let mut_first = true
+    for i in 0..pairs.len() {
+        let p = (pairs.get_cloned(i) ?? "")
+        if !mut_first {
+            body.push_str("; ")
+        }
+        body.push_str(p)
+        mut_first = false
+    }
+    let out = try {
+        body.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    out
+}
+
+/// Merge one Set-Cookie value ("name=value; Path=/; HttpOnly") into the
+/// state, replacing any prior pair with the same name.
+fn merge_set_cookie(move state: CookieState, set_cookie_value: str) -> CookieState {
+    let pair = (set_cookie_value.split(";").get_cloned(0) ?? "").clone()
+    if pair.len() == 0 {
+        return state
+    }
+    let name = (pair.split("=").get_cloned(0) ?? "").clone()
+    if name.len() == 0 {
+        return state
+    }
+    let kept: Vec<str> = []
+    let existing = state.raw.clone()
+    if existing.len() > 0 {
+        for part in existing.split("; ") {
+            let p = part.clone()
+            let pname = (p.split("=").get_cloned(0) ?? "").clone()
+            if pname != name {
+                kept.push(p)
+            }
+        }
+    }
+    kept.push(pair)
+    CookieState { raw: join_pairs(kept) }
+}
+
+/// Merge every Set-Cookie header of a response into the state.
+fn merge_all(move cs: CookieState, all: Vec<str>) -> CookieState {
+    for i in 0..all.len() {
+        cs = merge_set_cookie(cs, (all.get_cloned(i) ?? ""))
+    }
+    cs
 }
 
 /// Classify the page a chain ended on.
@@ -429,7 +506,17 @@ fn finish_page(url: str, html: str, mfa: bool) -> str fails { SignInError } {
 /// Post a form (password or code) from `page_url` to its pinned action and
 /// follow. The action's origin and the page URL go out as Origin/Referer,
 /// exactly as a browser would send them.
-fn submit_form(form: Form, fields: Vec<FormInput>, move page_url: str, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>) -> FollowResult needs { http.Client } fails { SignInError } {
+fn field_value(overrides: Vec<FormInput>, name: str) -> Option<str> {
+    for i in 0..overrides.len() {
+        let o = (overrides.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
+        if o.name == name {
+            return .Some(o.value.clone())
+        }
+    }
+    .None
+}
+
+fn submit_form(form: Form, overrides: Vec<FormInput>, move page_url: str, move cookies: CookieState, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>) -> FollowResult needs { http.Client } fails { SignInError } {
     let resolved = try {
         std.url.resolve(page_url, form.action)?
     } catch {
@@ -447,17 +534,17 @@ fn submit_form(form: Form, fields: Vec<FormInput>, move page_url: str, redirect_
     let origin = "${u.scheme}://${u.host}"
     let body = std.bytes.Bytes.new()
     let mut_first = true
-    for i in 0..fields.len() {
-        let f = (fields.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
+    for i in 0..form.inputs.len() {
+        let f = (form.inputs.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
+        let value = (field_value(overrides, f.name) ?? f.value.clone())
         if !mut_first {
             body.push_str("&")
         }
-        kvp(mut body, f.name, f.value)
+        kvp(mut body, f.name, value)
         mut_first = false
     }
     let data = std.bytes.Bytes.into_vec(move body)
-    let res = follow(Hop { post: true, url: action, body: data, origin: origin, referer: page_url }, redirect_uri, hosts, schemes)?
-    res
+    follow(Hop { post: true, url: action, body: data, origin: origin, referer: page_url }, cookies, redirect_uri, hosts, schemes)?
 }
 
 /// The account credentials, so adjacent string parameters cannot be
@@ -485,8 +572,8 @@ pub fn fetch_authorization_code(
     hosts: Vec<str>,
     schemes: Vec<str>,
 ) -> str needs { http.Client } fails { SignInError } {
-    let first = follow(Hop { post: false, url: authorize_url, body: [], origin: "", referer: "" }, redirect_uri, hosts, schemes)?
-    let .Page { url: page_url, html: html } = first else {
+    let first = follow(Hop { post: false, url: authorize_url, body: [], origin: "", referer: "" }, CookieState { raw: "" }, redirect_uri, hosts, schemes)?
+    let .Page { url: page_url, html: html, cookies: page_cookies } = first else {
         fail SignInError.Login { detail: "the sign-in page returned a code without asking for credentials" }
     }
     let form = find_signin_form(html)
@@ -496,14 +583,16 @@ pub fn fetch_authorization_code(
     let overrides: Vec<FormInput> = []
     overrides.push(FormInput { name: "email", value: creds.email.clone(), kind: "text" })
     overrides.push(FormInput { name: "password", value: creds.password.clone(), kind: "password" })
-    let posted = submit_form(signin_f, overrides, page_url.clone(), redirect_uri, hosts, schemes)?
+    let posted = submit_form(signin_f, overrides, page_url.clone(), page_cookies, redirect_uri, hosts, schemes)?
     let url2: str = ""
     let html2: str = ""
+    let cookies2: CookieState = CookieState { raw: "" }
     match posted {
         FollowResult.Code { code } => return code,
-        FollowResult.Page { url: u2, html: h2 } => {
+        FollowResult.Page { url: u2, html: h2, cookies: c2 } => {
             url2 = u2
             html2 = h2
+            cookies2 = c2
         }
     }
     let page2 = url2.clone()
@@ -515,7 +604,7 @@ pub fn fetch_authorization_code(
     let .Some(mfa_f) = challenge else {
         fail SignInError.Login { detail: "Sign-in ended on an unexpected page after the password step" }
     }
-    let held = MfaChallenge { form: mfa_f, page_url: page2.clone() }
+    let held = MfaChallenge { form: mfa_f, page_url: page2.clone(), cookies: cookies2 }
     let code_opt = mfa_code.clone()
     match code_opt {
         .None => fail SignInError.MfaRequired { detail: "Skylight asked for the emailed verification code", challenge: held },
@@ -536,7 +625,7 @@ pub fn answer_mfa_challenge(
     let field = (mfa_code_field(challenge.form) ?? "code")
     let overrides: Vec<FormInput> = []
     overrides.push(FormInput { name: field, value: mfa_code, kind: "text" })
-    let posted = submit_form(challenge.form, overrides, challenge.page_url.clone(), redirect_uri, hosts, schemes)?
+    let posted = submit_form(challenge.form, overrides, challenge.page_url.clone(), challenge.cookies.clone(), redirect_uri, hosts, schemes)?
     let url2: str = ""
     let html2: str = ""
     match posted {

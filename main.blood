@@ -22,11 +22,21 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.I
             password = .Some(skylight_cli.signin.read_stdin_password()?)
         }
         provide { http.Client.Host } {
-            let summary = skylight_cli.signin.login_interactive(skylight_cli.signin.LoginOpts {
-                email: opts.email
-                password: password
-                password_from_stdin: false
-            })?
+            let summary = try {
+                skylight_cli.signin.login_interactive(skylight_cli.signin.LoginOpts {
+                    email: opts.email
+                    password: password
+                    password_from_stdin: false
+                })?
+            } catch {
+                skylight_cli.signin.SignInError.Login { detail: d } => "sign-in failed: ${d}",
+                skylight_cli.signin.SignInError.InvalidCredentials { .. } => "sign-in failed: wrong email or password",
+                skylight_cli.signin.SignInError.InvalidMfaCode { .. } => "sign-in failed: the code was wrong or expired — try again with a fresh one",
+                skylight_cli.signin.SignInError.Network { detail: d } => "sign-in failed: ${d}",
+                skylight_cli.signin.SignInError.Auth { detail: d } => "sign-in failed: ${d}",
+                skylight_cli.signin.SignInError.MfaRequired { .. } => "sign-in failed: the verification step did not complete",
+                _ => ?,
+            }
             std.sys.Stdio.write_out("${summary}\n")?
         }
         return
