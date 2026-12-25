@@ -14,9 +14,25 @@ new language.
 
 ## Status
 
-v0.1.0 scaffolding: origin pin, PKCE (RFC 7636 S256, pinned to the RFC
-vector), CLI entry. The sign-in flow, token persistence and the read
-commands land next; media upload is out of scope for v1.
+v0.2.0 — functional for sign-in and reads: `login` (origin-pinned
+password sign-in, email verification two-step, PKCE token exchange,
+tokens persisted to the XDG state dir), `status`, and `frames`
+(authenticated, with an automatic refresh cascade when the access
+token expires). Calendar, lists, chores and rewards land next; media
+upload is out of scope for v1.
+
+## Usage
+
+```shell
+skylight-cli login                 # prompts for email + password (+ emailed code)
+skylight-cli login --email you@example.com --password-stdin
+skylight-cli status                # whether tokens are stored (never prints them)
+skylight-cli frames                # the frames on the account
+skylight-cli version
+```
+
+Tokens live in `$XDG_STATE_HOME` (or `~/.local/state`)`/skylight-cli/tokens.json`,
+created with user-only permissions; `status` never prints them.
 
 ## Building
 

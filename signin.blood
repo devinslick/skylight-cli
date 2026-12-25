@@ -382,7 +382,6 @@ fn follow(move hop0: Hop, move cookies0: CookieState, redirect_uri: str, hosts: 
         } else {
             req2
         }
-        let _ = std.dbg("DBG ${st.hop.url} post=${st.hop.post} body=${st.hop.body.len()}b", std.dbg_site())
         let resp = try {
             http.Client.execute(req3)?
         } catch {
@@ -526,18 +525,6 @@ fn submit_form(form: Form, overrides: Vec<FormInput>, move page_url: str, move c
         std.Malformed { .. } => fail SignInError.Login { detail: "Refusing to post the sign-in to an unparseable URL" },
     }
     let origin = "${u.scheme}://${u.host}"
-    let dbg_names: Vec<str> = []
-    for i in 0..form.inputs.len() {
-        let f = (form.inputs.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
-        dbg_names.push("${f.name}(${f.kind})")
-    }
-    let _ = std.dbg("DBGFORM ${join_pairs(dbg_names)}", std.dbg_site())
-    let dbg_ov: Vec<str> = []
-    for i in 0..overrides.len() {
-        let o = (overrides.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
-        dbg_ov.push("${o.name}=${o.value.len()}b")
-    }
-    let _ = std.dbg("DBGOVR ${join_pairs(dbg_ov)}", std.dbg_site())
     let body = std.bytes.Bytes.new()
     let mut_first = true
     for i in 0..form.inputs.len() {
