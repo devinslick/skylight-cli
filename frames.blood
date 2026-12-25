@@ -1,0 +1,109 @@
+namespace skylight_cli.frames
+
+/// The frames listing: the first authenticated read.
+pub const FRAMES_URL: str = "https://app.ourskylight.com/api/frames"
+
+pub enum ApiError {
+    Auth { detail: str }
+    Api { detail: str }
+    Network { detail: str }
+}
+
+pub struct FrameRow {
+    pub id: str
+    pub name: str
+    pub plus: bool
+}
+
+@derive(std.Json)
+pub struct FrameAttrs {
+    household_name: Option<str>
+    name: Option<str>
+    plus: Option<bool>
+}
+
+@derive(std.Json)
+pub struct FrameItem {
+    id: Option<str>
+    attributes: Option<FrameAttrs>
+}
+
+@derive(std.Json)
+pub struct FramesDoc {
+    data: Option<Vec<FrameItem>>
+}
+
+fn add_str_header(move req: http.ClientRequest, name: str, value: str) -> http.ClientRequest fails { ApiError } {
+    try {
+        req.with_header(name, value)?
+    } catch {
+        _ => fail ApiError.Network { detail: "a constant request header was rejected" },
+    }
+}
+
+fn first_non_empty(a: Option<str>, b: Option<str>, fid: str) -> str {
+    let a2 = (a ?? "").clone()
+    if a2.len() > 0 {
+        return a2
+    }
+    let b2 = (b ?? "").clone()
+    if b2.len() > 0 {
+        return b2
+    }
+    "Skylight Frame ${fid}"
+}
+
+/// Fetch the frames on the account with a Bearer access token. A 401 maps
+/// to `Auth` so the caller can run the refresh cascade and retry once;
+/// anything else is terminal. Bodies are described by class, never quoted.
+pub fn fetch_frames(move access_token: str) -> Vec<FrameRow> needs { http.Client } fails { ApiError } {
+    if !skylight_cli.origin_pin.is_allowed_signin_target(FRAMES_URL) {
+        fail ApiError.Api { detail: "the frames endpoint is not the pinned host" }
+    }
+    let req = add_str_header(http.ClientRequest.get(FRAMES_URL), "Authorization", "Bearer ${access_token}")?
+    let with_ua = add_str_header(req, "User-Agent", "skylight-cli/0.2.0")?
+    let with_accept = add_str_header(with_ua, "Accept", "application/json")?
+    let resp = try {
+        http.Client.execute(with_accept)?
+    } catch {
+        _ => fail ApiError.Network { detail: "the request to the frames endpoint failed" },
+    }
+    if resp.status == 401u16 {
+        fail ApiError.Auth { detail: "Skylight rejected the access token" }
+    }
+    if resp.status != 200u16 {
+        let text = try {
+            resp.text()?
+        } catch {
+            _ => fail ApiError.Network { detail: "reading the failure body failed" },
+        }
+        fail ApiError.Api { detail: "GET /api/frames failed with HTTP ${resp.status}: ${skylight_cli.signin.body_hint(text)}" }
+    }
+    let text = try {
+        resp.text()?
+    } catch {
+        _ => fail ApiError.Network { detail: "reading the frames response failed" },
+    }
+    let doc = try {
+        std.json.decode<FramesDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail ApiError.Api { detail: "non-JSON frames response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r,
+        .None => fail ApiError.Api { detail: "frames response has no data member" },
+    }
+    let out: Vec<FrameRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? FrameItem { id: .None, attributes: .None })
+        let fid = match item.id {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let attrs = (item.attributes ?? FrameAttrs { household_name: .None, name: .None, plus: .None })
+        let name = first_non_empty(attrs.household_name, attrs.name, fid)
+        let plus = (attrs.plus ?? false)
+        out.push(FrameRow { id: fid, name: name, plus: plus })
+    }
+    out
+}

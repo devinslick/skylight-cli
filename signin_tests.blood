@@ -120,3 +120,50 @@ test "an off-origin form action is refused before any post" {
         assert failed
     }
 }
+
+fn oauth_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+test "refresh swaps both tokens when Skylight rotates" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/oauth/token" }, oauth_reply("{\"access_token\": \"at-new\", \"refresh_token\": \"rt-new\"}")))) } {
+        let fresh = refresh_tokens("rt-old", "")?
+        assert fresh.access_token == "at-new"
+        assert fresh.refresh_token == "rt-new"
+    }
+}
+
+test "refresh keeps the stored token when none is rotated" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/oauth/token" }, oauth_reply("{\"access_token\": \"at-new\"}")))) } {
+        let fresh = refresh_tokens("rt-kept", "")?
+        assert fresh.access_token == "at-new"
+        assert fresh.refresh_token == "rt-kept"
+    }
+}
+
+test "a rejected refresh names the status without quoting the body" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/oauth/token" }, http.StubReply.Ok { status: 400u16 }))) } {
+        let detail = try {
+            refresh_tokens("rt-dead", "")?
+            ""
+        } catch {
+            SignInError.Auth { detail: d } => d,
+            _ => ?,
+        }
+        assert detail.contains("400")
+        assert !detail.contains("invalid_grant")
+    }
+}
+
+test "login args pick up the email and the stdin marker" {
+    let opts = parse_login_args(["login", "--email", "parent@example.com", "--password-stdin"])
+    assert (opts.email ?? "") == "parent@example.com"
+    assert opts.password_from_stdin
+    assert opts.password is .None
+}
+
+test "login args without flags prompt for everything" {
+    let opts = parse_login_args(["login"])
+    assert opts.email is .None
+    assert !opts.password_from_stdin
+}

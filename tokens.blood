@@ -5,9 +5,9 @@ namespace skylight_cli.tokens
 /// the user's state dir, never in the repo, and is never printed.
 @derive(std.Json)
 pub struct TokenStore {
-    access_token: str
-    refresh_token: str
-    device_fingerprint: str
+    pub access_token: str
+    pub refresh_token: str
+    pub device_fingerprint: str
 }
 
 /// Constructor for other modules in this package (the fields stay private).
