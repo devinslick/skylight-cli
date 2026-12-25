@@ -1,0 +1,658 @@
+namespace skylight_cli.signin
+
+/// Where tokens are exchanged and where the hosted sign-in lives.
+pub const OAUTH_URL: str = "https://app.ourskylight.com/oauth/token"
+pub const OAUTH_AUTHORIZE_URL: str = "https://app.ourskylight.com/oauth/authorize"
+pub const OAUTH_REDIRECT_URI: str = "https://ourskylight.com/welcome"
+pub const OAUTH_CLIENT_ID: str = "skylight-mobile"
+
+/// A held verification challenge: the form exactly as Skylight showed it
+/// (hidden token included) and the page it was shown on.
+pub struct MfaChallenge {
+    form: Form
+    page_url: str
+}
+
+/// Why a sign-in did not complete. `Login` covers everything unexpected —
+/// the page changed shape, asked for something we cannot answer, or a pin
+/// refused a hop — and always means "fall back to signing in in a
+/// browser". Details describe classes (an unexpected host, a form with no
+/// password field) and never echo page or body content.
+pub enum SignInError {
+    Login { detail: str }
+    InvalidCredentials { detail: str }
+    InvalidMfaCode { detail: str }
+    Network { detail: str }
+    Auth { detail: str }
+    MfaRequired { detail: str, challenge: MfaChallenge }
+}
+
+/// One named input of a form, in document order.
+pub struct FormInput {
+    name: str
+    value: str
+    kind: str
+}
+
+/// A parsed form: action, method, named inputs in order, and whether it
+/// carries a password field — the marker separating the sign-in form from
+/// the verification-challenge form.
+pub struct Form {
+    action: str
+    method: str
+    inputs: Vec<FormInput>
+    has_password: bool
+}
+
+/// The first occurrence of `needle` at or after byte `from`, or the length
+/// of `h` when absent (callers treat that as "rest of string").
+fn find_or_end(h: str, needle: str, from: u64) -> u64 {
+    let at = try {
+        h.find_from(needle, from)?
+    } catch {
+        std.NotFound { .. } => h.len(),
+    }
+    at
+}
+
+fn attr_value(tag: str, name: str) -> Option<str> {
+    // attribute marker: `name="` — Skylight's pages quote every attribute
+    let marker = "${name}=\""
+    let at = find_or_end(tag, marker, 0)
+    if at >= tag.len() {
+        return .None
+    }
+    let vstart = at + marker.len()
+    let vend = find_or_end(tag, "\"", vstart)
+    .Some(tag[vstart..vend].clone())
+}
+
+/// Every `<form>` on the page with its action, method, and named inputs.
+/// Skylight's pages quote every attribute; a scanner this small assumes
+/// quoted attributes and plain `<input ...>` tags, and a page that changes
+/// shape fails the flow into the browser fallback rather than posting
+/// somewhere wrong. Slices are ASCII-delimited (`<`, `>`, `"`), so they are
+/// safe even inside UTF-8 pages.
+pub fn scan_forms(html: str) -> Vec<Form> {
+    let forms: Vec<Form> = []
+    loop (i = find_or_end(html, "<form", 0)) {
+        if i >= html.len() {
+            break
+        }
+        let tag_end = find_or_end(html, ">", i)
+        let open_tag = html[i..tag_end]
+        let action = (attr_value(open_tag, "action") ?? "")
+        let method = (attr_value(open_tag, "method") ?? "get")
+        let inputs: Vec<FormInput> = []
+        let has_password = false
+        let form_end = find_or_end(html, "</form", tag_end)
+        loop (pos = tag_end + 1) {
+            if pos >= form_end {
+                break
+            }
+            let input_start = find_or_end(html, "<input", pos)
+            if input_start >= form_end {
+                break
+            }
+            let input_tag_end = find_or_end(html, ">", input_start)
+            let itag = html[input_start..input_tag_end]
+            let kind = (attr_value(itag, "type") ?? "text")
+            let name = attr_value(itag, "name")
+            if kind == "password" {
+                has_password = true
+            }
+            if name is .Some(_) {
+                let n = (name ?? "")
+                let v = (attr_value(itag, "value") ?? "")
+                inputs.push(FormInput { name: n, value: v, kind: kind.clone() })
+            }
+            continue(input_tag_end + 1)
+        }
+        forms.push(Form {
+            action: action,
+            method: method,
+            inputs: inputs,
+            has_password: has_password,
+        })
+        continue(form_end)
+    }
+    forms
+}
+
+fn owned_form(forms: Vec<Form>, i: u64) -> Form {
+    (forms.get_cloned(i) ?? Form {
+        action: "",
+        method: "",
+        inputs: [],
+        has_password: false,
+    })
+}
+
+/// The form that posts to `/auth/session` and carries a password field.
+pub fn find_signin_form(html: str) -> Option<Form> {
+    let forms = scan_forms(html)
+    for i in 0..forms.len() {
+        let f0 = owned_form(forms, i)
+        let method = f0.method.clone()
+        let path = form_path(f0.action)
+        if path == "/auth/session" && f0.has_password && method == "post" {
+            return .Some(f0)
+        }
+    }
+    .None
+}
+
+/// The verification-code form, found by shape: a POST form with no password
+/// field that has somewhere to type a code, on a page or posting to a path
+/// that says `mfa`. Found by shape, not by observed field names.
+pub fn find_mfa_form(html: str, page_url: str) -> Option<Form> {
+    let page_path = form_path(page_url)
+    let forms = scan_forms(html)
+    for i in 0..forms.len() {
+        let f0 = owned_form(forms, i)
+        let method = f0.method.clone()
+        if method != "post" || f0.has_password {
+            continue
+        }
+        if mfa_code_field(f0) is .None {
+            continue
+        }
+        let p = form_path(f0.action)
+        if p.contains("mfa") || page_path.contains("mfa") {
+            return .Some(f0)
+        }
+    }
+    .None
+}
+
+/// The input the user types the code into: the first named input that is
+/// neither hidden nor a button nor a password field.
+pub fn mfa_code_field(form: Form) -> Option<str> {
+    for i in 0..form.inputs.len() {
+        let input = (form.inputs.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
+        if input.name.len() == 0 {
+            continue
+        }
+        if input.kind == "hidden" || input.kind == "submit" || input.kind == "button"
+            || input.kind == "reset" || input.kind == "checkbox" || input.kind == "radio"
+            || input.kind == "password" {
+            continue
+        }
+        return .Some(input.name)
+    }
+    .None
+}
+
+fn form_path(url: str) -> str {
+    // Relative actions ("/auth/session") are paths as-is; absolute URLs
+    // parse through std.url (which lowercases the host).
+    if url.starts_with("/") {
+        let p = (url.split("?").get_cloned(0) ?? url.clone())
+        return rstrip_slashes(p)
+    }
+    let u = try {
+        std.url.parse(url)?
+    } catch {
+        std.Malformed { .. } => return "",
+    }
+    rstrip_slashes(u.path.clone())
+}
+
+fn rstrip_slashes(move p: str) -> str {
+    loop (q = p) {
+        if q.len() > 1 && q.ends_with("/") {
+            continue(q[0..q.len() - 1].clone())
+        }
+        return q
+    }
+}
+
+/// The code from a redirect to `redirect_uri`, `.None` when the redirect
+/// points elsewhere.
+pub fn code_from(location: str, redirect_uri: str) -> Option<str> {
+    let target = try {
+        std.url.parse(location)?
+    } catch {
+        std.Malformed { .. } => return .None,
+    }
+    let expected = try {
+        std.url.parse(redirect_uri)?
+    } catch {
+        std.Malformed { .. } => return .None,
+    }
+    if target.scheme != expected.scheme || target.host != expected.host || target.path != expected.path {
+        return .None
+    }
+    let query = (target.query ?? "")
+    for pair in query.split("&") {
+        let halves = pair.split("=")
+        let key = (halves.get_cloned(0) ?? "")
+        if key == "code" {
+            return .Some((halves.get_cloned(1) ?? ""))
+        }
+    }
+    .None
+}
+
+/// application/x-www-form-urlencoded bytes for one string: keep
+/// alphanumerics and `-._~`, percent-encode every other byte. Built as
+/// bytes so no UTF-8 boundary question can arise.
+fn form_encode(s: str) -> str {
+    let raw = std.bytes.of_str(s)
+    let mut_out = std.bytes.Bytes.new()
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        let alnum = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+        if alnum || b == 45 || b == 46 || b == 95 || b == 126 {
+            mut_out.push_byte(b)
+            continue
+        }
+        mut_out.push_byte(37)
+        let hi = b / 16
+        let lo = b - hi * 16
+        mut_out.push_byte(hex_byte(hi))
+        mut_out.push_byte(hex_byte(lo))
+    }
+    // the bytes are ASCII by construction, so to_str cannot fail; if it ever
+    // did, an empty value corrupts one form field instead of leaking anything
+    let out = try {
+        mut_out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    out
+}
+
+fn hex_byte(n: u8) -> u8 {
+    if n < 10 {
+        48 + n
+    } else {
+        55 + n
+    }
+}
+
+fn kvp(mut out: std.bytes.Bytes, key: str, value: str) {
+    out.push_str(form_encode(key))
+    out.push_byte(61)
+    out.push_str(form_encode(value))
+}
+
+/// Build the authorize URL for a PKCE challenge against a base (the
+/// production host, or a fake in tests).
+pub fn authorize_url_on(base: str, challenge: str) -> str fails { std.Malformed } {
+    let body = std.bytes.Bytes.new()
+    body.push_str(base)
+    body.push_byte(63)
+    kvp(mut body, "client_id", OAUTH_CLIENT_ID)
+    body.push_str("&response_type=code")
+    body.push_str("&scope=everything")
+    body.push_str("&")
+    kvp(mut body, "redirect_uri", OAUTH_REDIRECT_URI)
+    body.push_str("&")
+    kvp(mut body, "code_challenge", challenge)
+    body.push_str("&code_challenge_method=S256&prompt=login")
+    body.to_str()?
+}
+
+pub fn authorize_url(challenge: str) -> str fails { std.Malformed } {
+    authorize_url_on(OAUTH_AUTHORIZE_URL, challenge)?
+}
+
+/// Where a redirect chain ended: either the authorization code, or the
+/// terminal page (its URL and HTML) for the caller to classify.
+pub enum FollowResult {
+    Code { code: str }
+    Page { url: str, html: str }
+}
+
+/// One request of a redirect chain. An empty body is a bare GET.
+struct Hop {
+    post: bool
+    url: str
+    body: Vec<u8>
+    origin: str
+    referer: str
+}
+
+fn same_origin(a: str, b: str) -> bool {
+    let pa = try {
+        std.url.parse(a)?
+    } catch {
+        std.Malformed { .. } => return false,
+    }
+    let pb = try {
+        std.url.parse(b)?
+    } catch {
+        std.Malformed { .. } => return false,
+    }
+    pa.scheme == pb.scheme && pa.host == pb.host && pa.port == pb.port
+}
+
+fn add_str_header(move req: http.ClientRequest, name: str, value: str) -> http.ClientRequest fails { SignInError } {
+    try {
+        req.with_header(name, value)?
+    } catch {
+        _ => fail SignInError.Network { detail: "a constant request header was rejected" },
+    }
+}
+
+/// Follow a chain by hand from `hop0`, at most ten hops. Never fetches
+/// `redirect_uri`: the hop that points at it returns the code. Every hop is
+/// pinned (Skylight's own https host) before a byte goes out; a 307/308
+/// carrying the sign-in body is followed only within the same origin.
+fn follow(move hop0: Hop, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>) -> FollowResult needs { http.Client } fails { SignInError } {
+    loop (st = St0 { hop: hop0, n: 0 }) {
+        if !skylight_cli.origin_pin.is_allowed_with(st.hop.url, hosts, schemes) {
+            fail SignInError.Login { detail: "Refusing to continue the sign-in at an unexpected host" }
+        }
+        if st.n >= 10 {
+            fail SignInError.Login { detail: "Too many redirects during sign-in" }
+        }
+        let base = if st.hop.post {
+            http.ClientRequest.post(st.hop.url)
+        } else {
+            http.ClientRequest.get(st.hop.url)
+        }
+        let req = add_str_header(base, "User-Agent", "skylight-cli/0.1.0")?
+        let req2 = if st.hop.post {
+            let with_ct = add_str_header(req, "Content-Type", "application/x-www-form-urlencoded")?
+            let with_origin = if st.hop.origin.len() > 0 {
+                add_str_header(with_ct, "Origin", st.hop.origin)?
+            } else {
+                with_ct
+            }
+            if st.hop.referer.len() > 0 {
+                add_str_header(with_origin, "Referer", st.hop.referer)?
+            } else {
+                with_origin
+            }
+        } else {
+            req
+        }
+        let req3 = if st.hop.body.len() > 0 {
+            req2.with_bytes_body(st.hop.body.clone())
+        } else {
+            req2
+        }
+        let resp = try {
+            http.Client.execute(req3)?
+        } catch {
+            e => fail SignInError.Network { detail: "the request to the sign-in host failed: ${std.text.show(e)}" },
+        }
+        if resp.status >= 301 && resp.status <= 308 {
+            let location = (resp.header("Location") ?? "")
+            if location.len() == 0 {
+                fail SignInError.Login { detail: "HTTP 30x without a Location" }
+            }
+            let resolved = try {
+                std.url.resolve(st.hop.url, location)?
+            } catch {
+                std.Malformed { .. } => fail SignInError.Login { detail: "HTTP 30x redirect to an unparseable location" },
+            }
+            let abs = std.url.Url.href(resolved)
+            if code_from(abs, redirect_uri) is .Some(c) {
+                return FollowResult.Code { code: c }
+            }
+            if resp.status >= 307 && st.hop.body.len() > 0 && !same_origin(abs, st.hop.url) {
+                fail SignInError.Login { detail: "Refusing to forward the sign-in to another host on a 30x redirect" }
+            }
+            if resp.status >= 307 {
+                continue(St0 { hop: Hop { post: true, url: abs, body: st.hop.body.clone(), origin: st.hop.origin, referer: st.hop.referer }, n: st.n + 1 })
+            }
+            continue(St0 { hop: Hop { post: false, url: abs, body: [], origin: "", referer: "" }, n: st.n + 1 })
+        }
+        let html = try {
+            resp.text()?
+        } catch {
+            _ => fail SignInError.Network { detail: "Code exchange: reading the response failed" },
+        }
+        return FollowResult.Page { url: st.hop.url, html: html }
+    }
+}
+
+struct St0 {
+    hop: Hop
+    n: u64
+}
+
+/// Classify the page a chain ended on.
+fn finish_page(url: str, html: str, mfa: bool) -> str fails { SignInError } {
+    if mfa && find_mfa_form(html, url) is .Some(_) {
+        fail SignInError.InvalidMfaCode { detail: "Skylight showed the verification form again" }
+    }
+    if find_signin_form(html) is .Some(_) {
+        fail SignInError.InvalidCredentials { detail: "Skylight showed the sign-in form again" }
+    }
+    fail SignInError.Login { detail: "Sign-in ended on an unexpected page" }
+}
+
+/// Post a form (password or code) from `page_url` to its pinned action and
+/// follow. The action's origin and the page URL go out as Origin/Referer,
+/// exactly as a browser would send them.
+fn submit_form(form: Form, fields: Vec<FormInput>, move page_url: str, redirect_uri: str, hosts: Vec<str>, schemes: Vec<str>) -> FollowResult needs { http.Client } fails { SignInError } {
+    let resolved = try {
+        std.url.resolve(page_url, form.action)?
+    } catch {
+        std.Malformed { .. } => fail SignInError.Login { detail: "Refusing to post the sign-in to an unparseable URL" },
+    }
+    let action = std.url.Url.href(resolved)
+    if !skylight_cli.origin_pin.is_allowed_with(action, hosts, schemes) {
+        fail SignInError.Login { detail: "Refusing to post the sign-in to an unexpected host" }
+    }
+    let u = try {
+        std.url.parse(action)?
+    } catch {
+        std.Malformed { .. } => fail SignInError.Login { detail: "Refusing to post the sign-in to an unparseable URL" },
+    }
+    let origin = "${u.scheme}://${u.host}"
+    let body = std.bytes.Bytes.new()
+    let mut_first = true
+    for i in 0..fields.len() {
+        let f = (fields.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
+        if !mut_first {
+            body.push_str("&")
+        }
+        kvp(mut body, f.name, f.value)
+        mut_first = false
+    }
+    let data = std.bytes.Bytes.into_vec(move body)
+    let res = follow(Hop { post: true, url: action, body: data, origin: origin, referer: page_url }, redirect_uri, hosts, schemes)?
+    res
+}
+
+/// The account credentials, so adjacent string parameters cannot be
+/// transposed at call sites.
+pub struct Credentials {
+    email: str
+    password: str
+}
+
+pub fn Credentials.build(move email: str, move password: str) -> Credentials {
+    Credentials { email: email, password: password }
+}
+
+/// Sign in with an email and password and return the authorization code.
+/// An account with email verification stops at the challenge: pass the
+/// emailed code as `mfa_code` to complete in one call, or catch
+/// `SignInError.MfaRequired` (it carries the challenge form and page) and
+/// answer it with `answer_mfa_challenge` on the same session. The password
+/// only ever goes to Skylight's own pinned sign-in form.
+pub fn fetch_authorization_code(
+    move creds: Credentials,
+    move authorize_url: str,
+    redirect_uri: str,
+    mfa_code: Option<str>,
+    hosts: Vec<str>,
+    schemes: Vec<str>,
+) -> str needs { http.Client } fails { SignInError } {
+    let first = follow(Hop { post: false, url: authorize_url, body: [], origin: "", referer: "" }, redirect_uri, hosts, schemes)?
+    let .Page { url: page_url, html: html } = first else {
+        fail SignInError.Login { detail: "the sign-in page returned a code without asking for credentials" }
+    }
+    let form = find_signin_form(html)
+    let .Some(signin_f) = form else {
+        fail SignInError.Login { detail: "No sign-in form at the page Skylight returned" }
+    }
+    let overrides: Vec<FormInput> = []
+    overrides.push(FormInput { name: "email", value: creds.email.clone(), kind: "text" })
+    overrides.push(FormInput { name: "password", value: creds.password.clone(), kind: "password" })
+    let posted = submit_form(signin_f, overrides, page_url.clone(), redirect_uri, hosts, schemes)?
+    let url2: str = ""
+    let html2: str = ""
+    match posted {
+        FollowResult.Code { code } => return code,
+        FollowResult.Page { url: u2, html: h2 } => {
+            url2 = u2
+            html2 = h2
+        }
+    }
+    let page2 = url2.clone()
+    let page2_html = html2.clone()
+    if find_signin_form(page2_html) is .Some(_) {
+        fail SignInError.InvalidCredentials { detail: "Skylight showed the sign-in form again" }
+    }
+    let challenge = find_mfa_form(page2_html, page2)
+    let .Some(mfa_f) = challenge else {
+        fail SignInError.Login { detail: "Sign-in ended on an unexpected page after the password step" }
+    }
+    let held = MfaChallenge { form: mfa_f, page_url: page2.clone() }
+    let code_opt = mfa_code.clone()
+    match code_opt {
+        .None => fail SignInError.MfaRequired { detail: "Skylight asked for the emailed verification code", challenge: held },
+        .Some(code) => answer_mfa_challenge(held, code, redirect_uri, hosts, schemes)?,
+    }
+}
+
+/// Answer the verification-challenge form held from `SignInError.MfaRequired`.
+/// The code goes to the challenge form's own pinned action on the same
+/// session; re-fetching the authorize URL instead would restart the sign-in.
+pub fn answer_mfa_challenge(
+    challenge: MfaChallenge,
+    move mfa_code: str,
+    redirect_uri: str,
+    hosts: Vec<str>,
+    schemes: Vec<str>,
+) -> str needs { http.Client } fails { SignInError } {
+    let field = (mfa_code_field(challenge.form) ?? "code")
+    let overrides: Vec<FormInput> = []
+    overrides.push(FormInput { name: field, value: mfa_code, kind: "text" })
+    let posted = submit_form(challenge.form, overrides, challenge.page_url.clone(), redirect_uri, hosts, schemes)?
+    let url2: str = ""
+    let html2: str = ""
+    match posted {
+        FollowResult.Code { code } => return code,
+        FollowResult.Page { url: u2, html: h2 } => {
+            url2 = u2
+            html2 = h2
+        }
+    }
+    if find_mfa_form(html2, url2) is .Some(_) {
+        fail SignInError.InvalidMfaCode { detail: "Skylight showed the verification form again" }
+    }
+    if find_signin_form(html2) is .Some(_) {
+        fail SignInError.InvalidCredentials { detail: "Skylight showed the sign-in form again" }
+    }
+    fail SignInError.Login { detail: "Sign-in ended on an unexpected page after the verification step" }
+}
+
+/// The token exchange: authorization code + PKCE verifier -> tokens.
+pub struct AuthTokens {
+    access_token: str
+    refresh_token: str
+}
+
+@derive(std.Json)
+pub struct TokenReply {
+    access_token: str
+    refresh_token: str
+}
+
+/// Describe a body by length and leading byte class — never by content.
+fn body_hint(text: str) -> str {
+    let size = text.len()
+    if text.starts_with("<") {
+        return "an HTML page (${size} bytes)"
+    }
+    if text.starts_with("{") || text.starts_with("[") {
+        return "${size} bytes starting with JSON"
+    }
+    "${size} bytes of non-JSON text"
+}
+
+/// Exchange an authorization code (and its PKCE verifier) for tokens.
+pub fn exchange_authorization_code(code: str, code_verifier: str) -> AuthTokens needs { http.Client } fails { SignInError } {
+    if !skylight_cli.origin_pin.is_allowed_signin_target(OAUTH_URL) {
+        fail SignInError.Auth { detail: "the pinned token endpoint is not Skylight's own host" }
+    }
+    let body = std.bytes.Bytes.new()
+    kvp(mut body, "grant_type", "authorization_code")
+    kvp(mut body, "code", code)
+    kvp(mut body, "client_id", OAUTH_CLIENT_ID)
+    kvp(mut body, "redirect_uri", OAUTH_REDIRECT_URI)
+    kvp(mut body, "code_verifier", code_verifier)
+    body.push_str("&scope=everything&source=web")
+    let data = std.bytes.Bytes.into_vec(move body)
+    let req = add_str_header(http.ClientRequest.post(OAUTH_URL).with_bytes_body(data), "Content-Type", "application/x-www-form-urlencoded")?
+    let resp = try {
+        http.Client.execute(req)?
+    } catch {
+        _ => fail SignInError.Network { detail: "Code exchange: the request failed" },
+    }
+    if resp.status != 200u16 {
+        let text = try {
+            resp.text()?
+        } catch {
+            _ => fail SignInError.Network { detail: "Code exchange: reading the failure body failed" },
+        }
+        fail SignInError.Auth { detail: "Code exchange failed with HTTP ${resp.status}: ${body_hint(text)}" }
+    }
+    let text = try {
+        resp.text()?
+    } catch {
+        _ => fail SignInError.Network { detail: "Code exchange: reading the response failed" },
+    }
+    let reply = try {
+        std.json.decode<TokenReply>(text)?
+    } catch {
+        std.json.Bad { .. } => fail SignInError.Auth { detail: "Code exchange: non-JSON response (${body_hint(text)})" },
+    }
+    AuthTokens {
+        access_token: reply.access_token,
+        refresh_token: reply.refresh_token,
+    }
+}
+
+/// One line from the terminal. The terminal delivers the line on Enter;
+/// the password is visible while typing (no TTY echo control in std yet).
+fn read_line() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    std.sys.Stdio.read_in(mut buf)?
+    buf.to_str()?.trim()
+}
+
+/// The interactive `login` command: prompts for email and password, runs
+/// the pinned sign-in (prompting for the emailed code if the account has
+/// verification enabled), exchanges the code, and persists the tokens.
+pub fn login_interactive() -> str needs { http.Client, std.sys.Random, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { SignInError, std.sys.IoError, std.os.Errno, std.NotFound, std.Malformed } {
+    std.sys.Stdio.write_out("Skylight email: ")?
+    let email = read_line()?
+    std.sys.Stdio.write_out("Skylight password (visible while typing): ")?
+    let password = read_line()?
+    let pair = skylight_cli.pkce.pkce_pair()?
+    let authorize = authorize_url(pair.challenge)?
+    let code = try {
+        fetch_authorization_code(Credentials.build(email, password), authorize, OAUTH_REDIRECT_URI, .None, skylight_cli.origin_pin.default_hosts(), skylight_cli.origin_pin.default_schemes())?
+    } catch {
+        SignInError.MfaRequired { challenge: held } => {
+            std.sys.Stdio.write_out("Enter the verification code Skylight emailed you: ")?
+            let typed = read_line()?
+            answer_mfa_challenge(held, typed, OAUTH_REDIRECT_URI, skylight_cli.origin_pin.default_hosts(), skylight_cli.origin_pin.default_schemes())?
+        }
+        _ => ?,
+    }
+    let tokens = exchange_authorization_code(code, pair.verifier)?
+    let store = skylight_cli.tokens.TokenStore.build(tokens.access_token, tokens.refresh_token, "")
+    let path = skylight_cli.tokens.default_path()
+    skylight_cli.tokens.save(path, store)?
+    "logged in; tokens saved to ${path}"
+}

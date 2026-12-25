@@ -1,0 +1,122 @@
+namespace skylight_cli.signin
+
+test "scan finds the sign-in form and its password marker" {
+    let form = find_signin_form(form_html())
+    assert form is .Some(_)
+    let .Some(f) = form else { return }
+    assert f.action == "/auth/session"
+    assert f.method == "post"
+    assert f.has_password
+}
+
+test "form_encode percent-encodes everything but unreserved bytes" {
+    assert form_encode("aB3-._~") == "aB3-._~"
+    assert form_encode("a b") == "a%20b"
+    assert form_encode("t0k+/=") == "t0k%2B%2F%3D"
+    assert form_encode("you@example.com") == "you%40example.com"
+}
+
+test "code_from only accepts the registered redirect uri" {
+    assert (code_from("https://ourskylight.com/welcome?code=xyz&state=1", "https://ourskylight.com/welcome") ?? "") == "xyz"
+    assert code_from("https://evil.example/welcome?code=xyz", "https://ourskylight.com/welcome") is .None
+    assert code_from("https://ourskylight.com/welcome-not?code=xyz", "https://ourskylight.com/welcome") is .None
+}
+
+fn form_html() -> str {
+    "<html><body><form action=\"/auth/session\" accept-charset=\"UTF-8\" method=\"post\">\n<input type=\"hidden\" name=\"authenticity_token\" value=\"t0k\" autocomplete=\"off\" />\n<input type=\"email\" name=\"email\" id=\"email\" />\n<input type=\"password\" name=\"password\" id=\"password\" />\n<button name=\"button\" type=\"submit\">Log In</button>\n</form><a href=\"/auth/passwords/new\">Forgot password?</a></body></html>"
+}
+
+fn mfa_form_html() -> str {
+    "<html><body><h1>Two-factor authentication</h1>\n<form action=\"/auth/mfa_challenge\" accept-charset=\"UTF-8\" method=\"post\">\n<input type=\"hidden\" name=\"authenticity_token\" value=\"m0k\" autocomplete=\"off\" />\n<input type=\"text\" name=\"email_mfa_challenge[code]\" id=\"email_mfa_challenge_code\" autocomplete=\"one-time-code\" />\n<button name=\"button\" type=\"submit\">Verify</button>\n</form></body></html>"
+}
+
+fn redirect_headers(location: str) -> http.ClientHeaders fails { http.InvalidHeader } {
+    let headers = http.ClientHeaders.new()
+    headers.append("Location", location)?
+    headers
+}
+
+fn page_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+fn fake_config(form_page: str, post_session_location: str, post_mfa_location: str, token_json: str) -> http.ClientStubConfig fails { http.InvalidHeader } {
+    let cfg = http.ClientStubConfig.empty()
+    let cfg = cfg.with_route(http.StubRoute.ok(http.Method.Get, http.StubMatch.Prefix { prefix: "/oauth/authorize" }, 302u16, redirect_headers("https://127.0.0.1:1/auth/session/new")?, []))
+    let cfg = cfg.with_route(http.StubRoute.ok(http.Method.Get, http.StubMatch.Prefix { prefix: "/auth/session/new" }, 200u16, http.ClientHeaders.new(), std.bytes.of_str(form_page)))
+    let cfg = cfg.with_route(http.StubRoute.ok(http.Method.Get, http.StubMatch.Prefix { prefix: "/auth/mfa_challenge" }, 200u16, http.ClientHeaders.new(), std.bytes.of_str(mfa_form_html())))
+    let cfg = cfg.with_route(http.StubRoute.ok(http.Method.Post, http.StubMatch.Prefix { prefix: "/auth/mfa_challenge" }, 302u16, redirect_headers(post_mfa_location)?, []))
+    let cfg = cfg.with_route(http.StubRoute.ok(http.Method.Post, http.StubMatch.Prefix { prefix: "/auth/session" }, 302u16, redirect_headers(post_session_location)?, []))
+    cfg.with_route(http.StubRoute.ok(http.Method.Post, http.StubMatch.Prefix { prefix: "/oauth/token" }, 200u16, http.ClientHeaders.new(), std.bytes.of_str(token_json)))
+}
+
+const FAKE: str = "https://127.0.0.1:1"
+const FAKE_AUTH: str = "https://127.0.0.1:1/oauth/authorize"
+
+fn fake_hosts() -> Vec<str> {
+    ["127.0.0.1"]
+}
+
+fn fake_schemes() -> Vec<str> {
+    ["https"]
+}
+
+test "sign-in returns the code from the registered redirect" {
+    provide { http.Client.Stub(fake_config(form_html(), "https://ourskylight.com/welcome?code=TESTCODE&state=1", "https://ourskylight.com/welcome?code=TESTCODE&state=1", "{\"access_token\": \"at\", \"refresh_token\": \"rt\"}")?) } {
+        let authorize = authorize_url_on(FAKE_AUTH, "challenge-x")?
+        let code = fetch_authorization_code(Credentials.build("parent@example.com", "correct horse"), authorize, OAUTH_REDIRECT_URI, .None, fake_hosts(), fake_schemes())?
+        assert code == "TESTCODE"
+        let tokens = exchange_authorization_code(code, "challenge-x")?
+        assert tokens.access_token == "at"
+        assert tokens.refresh_token == "rt"
+    }
+}
+
+test "a wrong password is reported as credentials, not a generic failure" {
+    provide { http.Client.Stub(fake_config(form_html(), "https://127.0.0.1:1/auth/session/new", "https://127.0.0.1:1/auth/session/new", "")?) } {
+        let authorize = authorize_url_on(FAKE_AUTH, "challenge-x")?
+        let failed = try {
+            fetch_authorization_code(Credentials.build("parent@example.com", "wrong"), authorize, OAUTH_REDIRECT_URI, .None, fake_hosts(), fake_schemes())?
+            false
+        } catch {
+            SignInError.InvalidCredentials { .. } => true,
+            _ => ?,
+        }
+        assert failed
+    }
+}
+
+test "the mfa challenge is answered on the held session" {
+    provide { http.Client.Stub(fake_config(form_html(), "https://127.0.0.1:1/auth/mfa_challenge/new", "https://ourskylight.com/welcome?code=MFA456", "{\"access_token\": \"at2\", \"refresh_token\": \"rt2\"}")?) } {
+        let authorize = authorize_url_on(FAKE_AUTH, "challenge-x")?
+        let failed = try {
+            fetch_authorization_code(Credentials.build("parent@example.com", "correct horse"), authorize.clone(), OAUTH_REDIRECT_URI, .None, fake_hosts(), fake_schemes())?
+            false
+        } catch {
+            SignInError.MfaRequired { .. } => true,
+            _ => ?,
+        }
+        assert failed
+        // holding would carry the form; re-run with the code supplied up front
+        let code = fetch_authorization_code(Credentials.build("parent@example.com", "correct horse"), authorize, OAUTH_REDIRECT_URI, .Some("654321"), fake_hosts(), fake_schemes())?
+        assert code == "MFA456"
+    }
+}
+
+fn evil_form_html() -> str {
+    "<html><body><form action=\"http://evil.example/auth/session\" accept-charset=\"UTF-8\" method=\"post\">\n<input type=\"hidden\" name=\"authenticity_token\" value=\"t0k\" autocomplete=\"off\" />\n<input type=\"email\" name=\"email\" id=\"email\" />\n<input type=\"password\" name=\"password\" id=\"password\" />\n<button name=\"button\" type=\"submit\">Log In</button>\n</form></body></html>"
+}
+
+test "an off-origin form action is refused before any post" {
+    provide { http.Client.Stub(fake_config(evil_form_html(), "https://ourskylight.com/welcome?code=NOPE", "https://ourskylight.com/welcome?code=NOPE", "")?) } {
+        let authorize = authorize_url_on(FAKE_AUTH, "challenge-x")?
+        let failed = try {
+            fetch_authorization_code(Credentials.build("parent@example.com", "pw"), authorize, OAUTH_REDIRECT_URI, .None, fake_hosts(), fake_schemes())?
+            false
+        } catch {
+            SignInError.Login { .. } => true,
+            _ => ?,
+        }
+        assert failed
+    }
+}

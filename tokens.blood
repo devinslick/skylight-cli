@@ -10,6 +10,15 @@ pub struct TokenStore {
     device_fingerprint: str
 }
 
+/// Constructor for other modules in this package (the fields stay private).
+pub fn TokenStore.build(move access_token: str, move refresh_token: str, move device_fingerprint: str) -> TokenStore {
+    TokenStore {
+        access_token: access_token,
+        refresh_token: refresh_token,
+        device_fingerprint: device_fingerprint,
+    }
+}
+
 /// XDG state dir: $XDG_STATE_HOME/skylight-cli, else
 /// $HOME/.local/state/skylight-cli.
 pub fn state_dir() -> str needs { std.sys.Env } {
