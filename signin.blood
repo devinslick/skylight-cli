@@ -689,12 +689,19 @@ pub fn exchange_authorization_code(move code: str, move code_verifier: str, move
     }
     let body = std.bytes.Bytes.new()
     kvp(mut body, "grant_type", "authorization_code")
+    body.push_str("&")
     kvp(mut body, "code", code)
+    body.push_str("&")
     kvp(mut body, "client_id", OAUTH_CLIENT_ID)
+    body.push_str("&")
     kvp(mut body, "redirect_uri", OAUTH_REDIRECT_URI)
+    body.push_str("&")
     kvp(mut body, "code_verifier", code_verifier)
+    body.push_str("&")
     kvp(mut body, "scope", "everything")
+    body.push_str("&")
     kvp(mut body, "source", "js-mobile")
+    body.push_str("&")
     kvp(mut body, "skylight_api_client_device_fingerprint", device_fingerprint)
     body.push_str("&skylight_api_client_device_platform=web")
     body.push_str("&")
@@ -751,9 +758,13 @@ pub fn refresh_tokens(move refresh_token: str, move device_fingerprint: str) -> 
     }
     let body = std.bytes.Bytes.new()
     kvp(mut body, "grant_type", "refresh_token")
+    body.push_str("&")
     kvp(mut body, "refresh_token", refresh_token)
+    body.push_str("&")
     kvp(mut body, "client_id", OAUTH_CLIENT_ID)
+    body.push_str("&")
     kvp(mut body, "scope", "everything")
+    body.push_str("&")
     kvp(mut body, "skylight_api_client_device_fingerprint", device_fingerprint)
     body.push_str("&skylight_api_client_device_platform=web")
     body.push_str("&")
@@ -763,9 +774,10 @@ pub fn refresh_tokens(move refresh_token: str, move device_fingerprint: str) -> 
     body.push_str("&skylight_api_client_device_hardware=3")
     body.push_str("&source=web")
     let data = std.bytes.Bytes.into_vec(move body)
-    let req = add_str_header(http.ClientRequest.post(OAUTH_URL).with_bytes_body(data), "Content-Type", "application/x-www-form-urlencoded")?
+    let with_ct = add_str_header(http.ClientRequest.post(OAUTH_URL).with_bytes_body(data), "Content-Type", "application/x-www-form-urlencoded")?
+    let with_accept = add_str_header(with_ct, "Accept", "application/json")?
     let resp = try {
-        http.Client.execute(req)?
+        http.Client.execute(with_accept)?
     } catch {
         _ => fail SignInError.Network { detail: "token refresh: the request failed" },
     }
