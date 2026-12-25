@@ -60,13 +60,34 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.I
                 return
             }
             let rows = try {
-                skylight_cli.frames.fetch_frames(st.access_token.clone())?
+                let r = try {
+                    skylight_cli.frames.fetch_frames(st.access_token.clone())?
+                } catch {
+                    skylight_cli.frames.ApiError.Auth { .. } => {
+                        let fresh = skylight_cli.signin.refresh_tokens(st.refresh_token.clone(), st.device_fingerprint.clone())?
+                        let rotated = skylight_cli.tokens.TokenStore.build(fresh.access_token.clone(), fresh.refresh_token.clone(), st.device_fingerprint.clone())
+                        skylight_cli.tokens.save(path, rotated)?
+                        skylight_cli.frames.fetch_frames(fresh.access_token)?
+                    }
+                    _ => ?,
+                }
+                r
             } catch {
-                skylight_cli.frames.ApiError.Auth { .. } => {
-                    let fresh = skylight_cli.signin.refresh_tokens(st.refresh_token.clone(), st.device_fingerprint.clone())?
-                    let rotated = skylight_cli.tokens.TokenStore.build(fresh.access_token.clone(), fresh.refresh_token.clone(), st.device_fingerprint.clone())
-                    skylight_cli.tokens.save(path, rotated)?
-                    skylight_cli.frames.fetch_frames(fresh.access_token)?
+                skylight_cli.frames.ApiError.Api { detail: d } => {
+                    std.sys.Stdio.write_out("frames failed: ${d}\n")?
+                    return
+                }
+                skylight_cli.frames.ApiError.Network { detail: d } => {
+                    std.sys.Stdio.write_out("frames failed: ${d}\n")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Auth { detail: d } => {
+                    std.sys.Stdio.write_out("frames failed: ${d} — run `skylight-cli login` to sign in again\n")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Network { detail: d } => {
+                    std.sys.Stdio.write_out("frames failed: ${d}\n")?
+                    return
                 }
                 _ => ?,
             }
