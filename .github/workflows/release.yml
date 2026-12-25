@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 env:
-  BLOOD_VERSION: "0.0.20"
+  BLOOD_VERSION: "0.0.23"
 
 jobs:
   build-linux:
@@ -20,7 +20,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.blood
-          key: blood-toolchain-0.0.20-ubuntu-24.04
+          key: blood-toolchain-0.0.23-ubuntu-24.04
 
       - name: Install Blood 0.0.20
         run: |
@@ -60,7 +60,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.blood
-          key: blood-toolchain-0.0.20-macos-15
+          key: blood-toolchain-0.0.23-macos-15
 
       - name: Install Blood 0.0.20 (Darwin arm64)
         run: |
@@ -101,10 +101,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: D:\a\skylight-cli\skylight-cli\.blood-tc
-          key: blood-toolchain-0.0.20-windows-2025
+          key: blood-toolchain-0.0.23-windows-2025
 
-      - name: Install Blood 0.0.20 (install.ps1, SHA-256 verified)
+      - name: Install Blood 0.0.23 (install.ps1, SHA-256 verified)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           Invoke-WebRequest `
@@ -146,6 +148,9 @@ jobs:
     needs: [build-linux, build-macos, build-windows]
     if: always()
     runs-on: ubuntu-24.04
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
     permissions:
       contents: write
     steps:
@@ -165,4 +170,4 @@ jobs:
           for f in dist/skylight-cli-*; do [ -f "$f" ] && ASSETS+=("$f"); done
           gh release create "${{ github.ref_name }}" "${ASSETS[@]}" dist/SHA256SUMS.txt \
             --title "skylight-cli ${{ github.ref_name }}" \
-            --notes "Pre-alpha build of an experimental client, compiled with Blood 0.0.20. Its TLS stack is unaudited — personal use only. Assets: linux-x64 (x86-64-v3 / AVX2-class CPU), macos-arm64 (macOS 15+), windows-x64 (experimental, unsigned — expect SmartScreen)."
+            --notes "Pre-alpha build of an experimental client, compiled with Blood 0.0.23. Its TLS stack is unaudited — personal use only. Assets: linux-x64 (x86-64-v3 / AVX2-class CPU), macos-arm64 (macOS 15+), windows-x64 (experimental, unsigned — expect SmartScreen)."

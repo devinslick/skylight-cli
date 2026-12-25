@@ -1,7 +1,7 @@
 namespace skylight_cli
 
 pub fn usage() -> str {
-    "skylight-cli 0.1.0 — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.20), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + email code)\n  frames   list the frames on the account\n  more     calendar, lists, chores, rewards — coming up\n"
+    "skylight-cli 0.1.0 — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + email code)\n  frames   list the frames on the account\n  more     calendar, lists, chores, rewards — coming up\n"
 }
 
 pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
