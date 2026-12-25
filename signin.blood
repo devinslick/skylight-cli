@@ -388,12 +388,6 @@ fn follow(move hop0: Hop, move cookies0: CookieState, redirect_uri: str, hosts: 
         } catch {
             e => fail SignInError.Network { detail: "the request to the sign-in host failed: ${std.text.show(e)}" },
         }
-        let _ = std.dbg("DBGOUT ${resp.status} setcookies=${resp.headers.get_all("Set-Cookie").len()} loc=${resp.header("Location") ?? "-"}", std.dbg_site())
-        let sent_names: Vec<str> = []
-        for part in st.cookies.raw.split("; ") {
-            sent_names.push(((part.split("=").get_cloned(0) ?? "")).clone())
-        }
-        let _ = std.dbg("DBGCOOK ${join_pairs(sent_names)}", std.dbg_site())
         let next_cookies = merge_all(st.cookies, resp.headers.get_all("Set-Cookie"))
         if resp.status >= 301 && resp.status <= 308 {
             let location = (resp.header("Location") ?? "")
