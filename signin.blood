@@ -526,6 +526,18 @@ fn submit_form(form: Form, overrides: Vec<FormInput>, move page_url: str, move c
         std.Malformed { .. } => fail SignInError.Login { detail: "Refusing to post the sign-in to an unparseable URL" },
     }
     let origin = "${u.scheme}://${u.host}"
+    let dbg_names: Vec<str> = []
+    for i in 0..form.inputs.len() {
+        let f = (form.inputs.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
+        dbg_names.push("${f.name}(${f.kind})")
+    }
+    let _ = std.dbg("DBGFORM ${join_pairs(dbg_names)}", std.dbg_site())
+    let dbg_ov: Vec<str> = []
+    for i in 0..overrides.len() {
+        let o = (overrides.get_cloned(i) ?? FormInput { name: "", value: "", kind: "hidden" })
+        dbg_ov.push("${o.name}=${o.value.len()}b")
+    }
+    let _ = std.dbg("DBGOVR ${join_pairs(dbg_ov)}", std.dbg_site())
     let body = std.bytes.Bytes.new()
     let mut_first = true
     for i in 0..form.inputs.len() {
@@ -663,7 +675,7 @@ pub fn body_hint(text: str) -> str {
 }
 
 /// Exchange an authorization code (and its PKCE verifier) for tokens.
-pub fn exchange_authorization_code(code: str, code_verifier: str) -> AuthTokens needs { http.Client } fails { SignInError } {
+pub fn exchange_authorization_code(move code: str, move code_verifier: str, move device_fingerprint: str) -> AuthTokens needs { http.Client } fails { SignInError } {
     if !skylight_cli.origin_pin.is_allowed_signin_target(OAUTH_URL) {
         fail SignInError.Auth { detail: "the pinned token endpoint is not Skylight's own host" }
     }
@@ -673,9 +685,18 @@ pub fn exchange_authorization_code(code: str, code_verifier: str) -> AuthTokens 
     kvp(mut body, "client_id", OAUTH_CLIENT_ID)
     kvp(mut body, "redirect_uri", OAUTH_REDIRECT_URI)
     kvp(mut body, "code_verifier", code_verifier)
-    body.push_str("&scope=everything&source=web")
+    kvp(mut body, "scope", "everything")
+    kvp(mut body, "source", "js-mobile")
+    kvp(mut body, "skylight_api_client_device_fingerprint", device_fingerprint)
+    body.push_str("&skylight_api_client_device_platform=web")
+    body.push_str("&")
+    kvp(mut body, "skylight_api_client_device_name", "skylight-cli")
+    body.push_str("&skylight_api_client_device_os_version=unknown")
+    body.push_str("&skylight_api_client_device_app_version=unknown")
+    body.push_str("&skylight_api_client_device_hardware=3")
     let data = std.bytes.Bytes.into_vec(move body)
-    let req = add_str_header(http.ClientRequest.post(OAUTH_URL).with_bytes_body(data), "Content-Type", "application/x-www-form-urlencoded")?
+    let with_ct = add_str_header(http.ClientRequest.post(OAUTH_URL).with_bytes_body(data), "Content-Type", "application/x-www-form-urlencoded")?
+    let req = add_str_header(with_ct, "Accept", "application/json")?
     let resp = try {
         http.Client.execute(req)?
     } catch {
@@ -700,9 +721,6 @@ pub fn exchange_authorization_code(code: str, code_verifier: str) -> AuthTokens 
         std.json.Bad { .. } => fail SignInError.Auth { detail: "Code exchange: non-JSON response (${body_hint(text)})" },
     }
     let refresh = (reply.refresh_token ?? "")
-    if refresh.len() == 0 {
-        fail SignInError.Auth { detail: "Code exchange: no refresh_token in the response" }
-    }
     AuthTokens {
         access_token: reply.access_token,
         refresh_token: refresh,
@@ -839,7 +857,7 @@ pub fn login_interactive(opts: LoginOpts) -> str needs { http.Client, std.sys.Ra
         }
         _ => ?,
     }
-    let tokens = exchange_authorization_code(code, pair.verifier)?
+    let tokens = exchange_authorization_code(code, pair.verifier, "")?
     let store = skylight_cli.tokens.TokenStore.build(tokens.access_token, tokens.refresh_token, "")
     let path = skylight_cli.tokens.default_path()
     skylight_cli.tokens.save(path, store)?

@@ -66,7 +66,7 @@ test "sign-in returns the code from the registered redirect" {
         let authorize = authorize_url_on(FAKE_AUTH, "challenge-x")?
         let code = fetch_authorization_code(Credentials.build("parent@example.com", "correct horse"), authorize, OAUTH_REDIRECT_URI, .None, fake_hosts(), fake_schemes())?
         assert code == "TESTCODE"
-        let tokens = exchange_authorization_code(code, "challenge-x")?
+        let tokens = exchange_authorization_code(code, "challenge-x", "")?
         assert tokens.access_token == "at"
         assert tokens.refresh_token == "rt"
     }
