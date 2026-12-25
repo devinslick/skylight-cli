@@ -19,14 +19,19 @@ jobs:
       - name: Cache Blood toolchain
         uses: actions/cache@v4
         with:
-          path: ~/.blood
+          path: |
+            ~/.blood
+            ~/.cache/blood
           key: blood-toolchain-0.0.23-ubuntu-24.04
 
-      - name: Install Blood 0.0.20
+      - name: Install Blood (package.blood pins the version)
         run: |
           curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh
           sh install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch dependencies
+        run: blood pkg fetch
 
       - name: Gates (check + lint + test)
         run: |
@@ -59,14 +64,19 @@ jobs:
       - name: Cache Blood toolchain
         uses: actions/cache@v4
         with:
-          path: ~/.blood
+          path: |
+            ~/.blood
+            ~/.cache/blood
           key: blood-toolchain-0.0.23-macos-15
 
-      - name: Install Blood 0.0.20 (Darwin arm64)
+      - name: Install Blood (Darwin arm64; package.blood pins the version)
         run: |
           curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh
           sh install.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch dependencies
+        run: blood pkg fetch
 
       - name: check + test on darwin
         run: |
@@ -119,6 +129,12 @@ jobs:
             -NoPathUpdate `
             -SkipDoctor
           "BLOOD_EXE=$root\bin\blood.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Fetch dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:BLOOD_EXE pkg fetch
 
       - name: Locate MSVC, enter dev shell, build windows-x64, smoke
         shell: pwsh
