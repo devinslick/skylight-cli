@@ -33,22 +33,17 @@ jobs:
           blood lint
           blood test
 
-      - name: Install arm64 cross binutils (CRT objects for the arm64 link)
-        run: sudo apt-get update && sudo apt-get install -yq --no-install-recommends binutils-aarch64-linux-gnu
-
-      - name: Build linux-x64 and linux-arm64
-        run: |
-          blood build --emit exe --target linux-x64 -o skylight-cli-linux-x64
-          blood build --emit exe --target linux-arm64 -o skylight-cli-linux-arm64
+      - name: Build linux-x64
+        run: blood build --emit exe --target linux-x64 -o skylight-cli-linux-x64
 
       - name: Checksums
-        run: sha256sum skylight-cli-linux-* > SHA256SUMS.txt
+        run: sha256sum skylight-cli-linux-x64 > SHA256SUMS.txt
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ github.ref_name }}" \
-            skylight-cli-linux-x64 skylight-cli-linux-arm64 SHA256SUMS.txt \
+            skylight-cli-linux-x64 SHA256SUMS.txt \
             --title "skylight-cli ${{ github.ref_name }}" \
-            --notes "Pre-alpha build of an experimental client, compiled with Blood 0.0.20. Its TLS stack is unaudited — personal use only. Linux x86-64 (AVX2-class CPU) and arm64 (Armv8.2)."
+            --notes "Pre-alpha build of an experimental client, compiled with Blood 0.0.20. Its TLS stack is unaudited — personal use only. Linux x86-64 (x86-64-v3 / AVX2-class CPU). arm64 is deferred until a cross link toolchain lands on the release runner."
