@@ -3318,8 +3318,13 @@ fn cmd_recipe_create(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys
         say(command_usage("recipe-create"))?
         return
     }
-    let desc = optional_str(args, "--description")
     let cat = optional_str(args, "--category")
+    if cat is .None {
+        say("recipe-create needs --category <meal-category-id> (the live API refuses categoryless recipes)")?
+        say(command_usage("recipe-create"))?
+        return
+    }
+    let desc = optional_str(args, "--description")
     let .Some(st) = stored_tokens() else { return }
     let path = skylight_cli.tokens.default_path()
     let row = try {
