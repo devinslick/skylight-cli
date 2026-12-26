@@ -1957,7 +1957,7 @@ fn lists_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.F
         }
         let color = match optional_str(args, "--color") {
             .Some(c) => c
-            .None => "",
+            .None => "#2178AF",
         }
         let .Some(st) = stored_tokens() else { return 1 }
         let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
