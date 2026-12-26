@@ -35,15 +35,16 @@ test "decode of a non-json text fails without echoing it" {
 }
 
 test "default path lands in the state dir under skylight-cli" {
-    provide { std.sys.SystemEnv } {
+    provide { std.sys.SystemEnv, std.sys.MemFs } {
         let path = default_path()
         assert path.contains("skylight-cli")
         assert path.ends_with("tokens.json")
     }
 }
 
-test "token_path prefers SKYLIGHT_TOKENS_FILE and falls back" {
-    std.test.assert_eq_str("override wins", token_path(.Some("/configs/shared/skylight/tokens.json"), "/fallback/tokens.json"), "/configs/shared/skylight/tokens.json")
-    std.test.assert_eq_str("empty falls back", token_path(.Some(""), "/fallback/tokens.json"), "/fallback/tokens.json")
-    std.test.assert_eq_str("none falls back", token_path(.None, "/fallback/tokens.json"), "/fallback/tokens.json")
+test "token_path prefers env, then file, then the default" {
+    std.test.assert_eq_str("env wins", token_path(.Some("/env/tokens.json"), .Some("/file/tokens.json"), "/default/tokens.json"), "/env/tokens.json")
+    std.test.assert_eq_str("file second", token_path(.None, .Some("/file/tokens.json"), "/default/tokens.json"), "/file/tokens.json")
+    std.test.assert_eq_str("empty env defers to file", token_path(.Some(""), .Some("/file/tokens.json"), "/default/tokens.json"), "/file/tokens.json")
+    std.test.assert_eq_str("none falls back", token_path(.None, .None, "/default/tokens.json"), "/default/tokens.json")
 }

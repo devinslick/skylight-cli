@@ -58,19 +58,42 @@ pub fn state_dir() -> str needs { std.sys.Env } {
 /// The token store path: `SKYLIGHT_TOKENS_FILE` wins when set (so a
 /// deployment can point the store at a synced or shared location), else
 /// `tokens.json` in the XDG state dir.
-pub fn token_path(env_value: Option<str>, move fallback: str) -> str {
+/// Pick the store path: the first non-empty of the `SKYLIGHT_TOKENS_FILE`
+/// env var, the `tokens-path` config file (a deployment can point the store
+/// at a synced or shared location without touching shell profiles), and the
+/// XDG state-dir default.
+pub fn token_path(env_value: Option<str>, file_value: Option<str>, move fallback: str) -> str {
     match env_value {
         .Some(p) => if p.len() > 0 {
-            p.clone()
-        } else {
-            fallback
+            return p.clone()
         }
-        .None => fallback,
+        .None => ()
     }
+    match file_value {
+        .Some(p) => if p.len() > 0 {
+            return p.clone()
+        }
+        .None => ()
+    }
+    fallback
 }
 
-pub fn default_path() -> str needs { std.sys.Env } {
-    token_path(std.sys.Env.var("SKYLIGHT_TOKENS_FILE"), std.path.join(state_dir(), "tokens.json"))
+pub fn default_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = (std.sys.Env.var("HOME") ?? "")
+    let cfg = "${home}/.config/skylight-cli/tokens-path"
+    let file_value = try {
+        let text = std.sys.Fs.read_text(cfg)?
+        let trimmed = text.trim()
+        if trimmed.len() > 0 {
+            std.Option<str>.Some(trimmed.clone())
+        } else {
+            std.Option<str>.None
+        }
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    token_path(std.sys.Env.var("SKYLIGHT_TOKENS_FILE"), file_value, std.path.join(state_dir(), "tokens.json"))
 }
 
 /// Load persisted tokens. A missing, malformed, or undecodable file is
