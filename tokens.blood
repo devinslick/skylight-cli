@@ -19,6 +19,31 @@ pub fn TokenStore.build(move access_token: str, move refresh_token: str, move de
     }
 }
 
+/// A random 32-hex-char device fingerprint (mirrors the integration's
+/// secrets.token_hex(16)): generated once at login, sent with the token
+/// exchange, persisted, and required on every refresh — Skylight rejects
+/// a refresh whose fingerprint is empty.
+pub fn generate_fingerprint() -> str needs { std.sys.Random } fails { std.os.Errno, std.Malformed } {
+    let raw = std.sys.Random.bytes(16)?
+    let mut_out = std.bytes.Bytes.new()
+    for i in 0..raw.len() {
+        let b = (raw.get_cloned(i) ?? 0u8)
+        let hi = b / 16
+        let lo = b - hi * 16
+        mut_out.push_byte(hex_digit(hi))
+        mut_out.push_byte(hex_digit(lo))
+    }
+    mut_out.to_str()?
+}
+
+fn hex_digit(n: u8) -> u8 {
+    if n < 10 {
+        48 + n
+    } else {
+        87 + n
+    }
+}
+
 /// XDG state dir: $XDG_STATE_HOME/skylight-cli, else
 /// $HOME/.local/state/skylight-cli.
 pub fn state_dir() -> str needs { std.sys.Env } {

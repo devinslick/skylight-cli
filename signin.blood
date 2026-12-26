@@ -859,6 +859,7 @@ pub fn login_interactive(opts: LoginOpts) -> str needs { http.Client, std.sys.Ra
             read_line()?
         }
     }
+    let fp = skylight_cli.tokens.generate_fingerprint()?
     let pair = skylight_cli.pkce.pkce_pair()?
     let authorize = authorize_url(pair.challenge)?
     let code = try {
@@ -871,8 +872,8 @@ pub fn login_interactive(opts: LoginOpts) -> str needs { http.Client, std.sys.Ra
         }
         _ => ?,
     }
-    let tokens = exchange_authorization_code(code, pair.verifier, "")?
-    let store = skylight_cli.tokens.TokenStore.build(tokens.access_token, tokens.refresh_token, "")
+    let tokens = exchange_authorization_code(code, pair.verifier, fp)?
+    let store = skylight_cli.tokens.TokenStore.build(tokens.access_token, tokens.refresh_token, fp)
     let path = skylight_cli.tokens.default_path()
     skylight_cli.tokens.save(path, store)?
     "logged in; tokens saved to ${path}"
