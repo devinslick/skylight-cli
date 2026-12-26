@@ -872,7 +872,7 @@ pub fn login_interactive(opts: LoginOpts) -> str needs { http.Client, std.sys.Ra
         }
         _ => ?,
     }
-    let tokens = exchange_authorization_code(code, pair.verifier, fp)?
+    let tokens = exchange_authorization_code(code, pair.verifier, fp.clone())?
     let store = skylight_cli.tokens.TokenStore.build(tokens.access_token, tokens.refresh_token, fp)
     let path = skylight_cli.tokens.default_path()
     skylight_cli.tokens.save(path, store)?
