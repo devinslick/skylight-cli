@@ -1,0 +1,300 @@
+namespace skylight_cli.meals
+
+fn page_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+fn route(body: str) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(body)))
+}
+
+/// The feed shape: a sitting with a recipe picked, a blocked slot whose
+/// recipe relationship is null, and the related slots + recipe folded into
+/// the JSON:API `included` member.
+fn meals_doc() -> str {
+    "{\"data\": [{\"id\": \"88\", \"type\": \"meal_sitting\", \"attributes\": {\"date\": \"2026-11-05\"}, \"relationships\": {\"meal_category\": {\"data\": {\"id\": \"1\"}}, \"meal_recipe\": {\"data\": {\"id\": \"12\"}}}}, {\"id\": \"89\", \"type\": \"meal_sitting\", \"attributes\": {\"date\": \"2026-11-06\"}, \"relationships\": {\"meal_category\": {\"data\": {\"id\": \"2\"}}, \"meal_recipe\": {\"data\": null}}}], \"included\": [{\"id\": \"1\", \"type\": \"meal_category\", \"attributes\": {\"name\": \"Breakfast\", \"position\": 1, \"emoji_icon\": \"🍳\"}}, {\"id\": \"2\", \"type\": \"meal_category\", \"attributes\": {\"name\": \"Lunch\", \"position\": 2}}, {\"id\": \"12\", \"type\": \"meal_recipe\", \"attributes\": {\"summary\": \"Pancakes\", \"description\": \"Sunday brunch\"}}], \"meta\": {\"count\": 2}}"
+}
+
+fn categories_doc() -> str {
+    "{\"data\": [{\"id\": \"1\", \"type\": \"meal_category\", \"attributes\": {\"name\": \"Breakfast\", \"position\": 1}}, {\"id\": \"2\", \"type\": \"meal_category\", \"attributes\": {\"name\": \"Lunch\", \"position\": 2}}, {\"id\": \"3\", \"type\": \"meal_category\", \"attributes\": {\"name\": \"Dinner\", \"position\": 3, \"emoji_icon\": \"🍝\"}}]}"
+}
+
+fn sitting_reply() -> str {
+    "{\"data\": {\"id\": \"88\", \"type\": \"meal_sitting\", \"attributes\": {\"date\": \"2026-11-11\"}, \"relationships\": {\"meal_category\": {\"data\": {\"id\": \"3\"}}, \"meal_recipe\": {\"data\": {\"id\": \"12\"}}}}}"
+}
+
+fn recipes_doc() -> str {
+    "{\"data\": [{\"id\": \"12\", \"type\": \"meal_recipe\", \"attributes\": {\"summary\": \"Pancakes\", \"description\": \"Sunday brunch\"}, \"relationships\": {\"meal_category\": {\"data\": {\"id\": \"1\"}}}}, {\"id\": \"13\", \"type\": \"meal_recipe\", \"attributes\": {\"summary\": \"Grilled cheese\"}}]}"
+}
+
+fn one_recipe_doc() -> str {
+    "{\"data\": {\"id\": \"12\", \"type\": \"meal_recipe\", \"attributes\": {\"summary\": \"Pancakes\", \"description\": \"Sunday brunch\"}, \"relationships\": {\"meal_category\": {\"data\": {\"id\": \"1\"}}}}}"
+}
+
+test "get_meals parses the feed, splits the included members and always asks for the include list" {
+    provide { http.Client.Stub(route(meals_doc())) } {
+        let page = get_meals("at-token", "1", "2026-11-01", "2026-11-30")?
+        assert page.sittings.len() == 2
+        let first = (page.sittings.get_cloned(0) ?? MealSittingRow { id: "", date: .None, meal_category_id: .None, recipe_id: .None })
+        assert first.id == "88"
+        assert (first.date ?? "") == "2026-11-05"
+        assert (first.meal_category_id ?? "") == "1"
+        assert (first.recipe_id ?? "") == "12"
+        let second = (page.sittings.get_cloned(1) ?? MealSittingRow { id: "", date: .None, meal_category_id: .None, recipe_id: .None })
+        assert second.id == "89"
+        assert (second.meal_category_id ?? "") == "2"
+        assert second.recipe_id is .None
+        assert page.categories.len() == 2
+        let slot = (page.categories.get_cloned(0) ?? MealCategoryRow { id: "", name: "", emoji_icon: .None, position: .None })
+        assert slot.id == "1"
+        assert slot.name == "Breakfast"
+        assert slot.position == .Some(1)
+        assert (slot.emoji_icon ?? "") == "🍳"
+        assert page.recipes.len() == 1
+        let rec = (page.recipes.get_cloned(0) ?? RecipeRow { id: "", summary: "", description: .None, meal_category_id: .None })
+        assert rec.id == "12"
+        assert rec.summary == "Pancakes"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Get
+        assert sent[0u64].url.contains("/api/frames/1/meals/sittings?")
+        assert sent[0u64].url.contains("date_min=2026-11-01")
+        assert sent[0u64].url.contains("date_max=2026-11-30")
+        assert sent[0u64].url.contains("include=meal_category%2Cmeal_recipe")
+        assert sent[0u64].headers.get("Authorization") == .Some("Bearer at-token")
+    }
+}
+
+test "get_meal_categories parses the frame's slots" {
+    provide { http.Client.Stub(route(categories_doc())) } {
+        let rows = get_meal_categories("at-token", "1")?
+        assert rows.len() == 3
+        let third = (rows.get_cloned(2) ?? MealCategoryRow { id: "", name: "", emoji_icon: .None, position: .None })
+        assert third.id == "3"
+        assert third.name == "Dinner"
+        assert third.position == .Some(3)
+        assert (third.emoji_icon ?? "") == "🍝"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Get
+        assert sent[0u64].url.ends_with("/api/frames/1/meals/categories")
+    }
+}
+
+test "create_meal_sitting sends date and slot, with the recipe only when picked" {
+    provide { http.Client.Stub(route(sitting_reply())) } {
+        let row = create_meal_sitting("at-token", "1", "2026-11-11", "3", .Some("12"))?
+        assert row.id == "88"
+        assert (row.date ?? "") == "2026-11-11"
+        assert (row.meal_category_id ?? "") == "3"
+        assert (row.recipe_id ?? "") == "12"
+        let blocked = create_meal_sitting("at-token", "1", "2026-11-11", "3", .None)?
+        assert blocked.id == "88"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 2
+        assert sent[0u64].method is .Post
+        assert sent[0u64].url.ends_with("/api/frames/1/meals/sittings")
+        let with_recipe = "{\"date\":\"2026-11-11\",\"meal_category_id\":\"3\",\"meal_recipe_id\":\"12\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(with_recipe) }
+        let bare = "{\"date\":\"2026-11-11\",\"meal_category_id\":\"3\"}"
+        assert sent[1u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(bare) }
+    }
+}
+
+test "get_recipes parses rows with their default slot and passes the include param" {
+    provide { http.Client.Stub(route(recipes_doc())) } {
+        let rows = get_recipes("at-token", "1")?
+        assert rows.len() == 2
+        let first = (rows.get_cloned(0) ?? RecipeRow { id: "", summary: "", description: .None, meal_category_id: .None })
+        assert first.id == "12"
+        assert first.summary == "Pancakes"
+        assert (first.description ?? "") == "Sunday brunch"
+        assert (first.meal_category_id ?? "") == "1"
+        let second = (rows.get_cloned(1) ?? RecipeRow { id: "", summary: "", description: .None, meal_category_id: .None })
+        assert second.id == "13"
+        assert second.summary == "Grilled cheese"
+        assert second.meal_category_id is .None
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Get
+        assert sent[0u64].url.contains("/api/frames/1/meals/recipes?")
+        assert sent[0u64].url.contains("include=meal_category")
+    }
+}
+
+test "get_recipe fetches one by id" {
+    provide { http.Client.Stub(route(one_recipe_doc())) } {
+        let row = get_recipe("at-token", "1", "12")?
+        assert row.id == "12"
+        assert row.summary == "Pancakes"
+        assert (row.meal_category_id ?? "") == "1"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Get
+        assert sent[0u64].url.ends_with("/api/frames/1/meals/recipes/12")
+    }
+}
+
+test "create_recipe sends a flat body with a null description and the slot only when set" {
+    provide { http.Client.Stub(route(one_recipe_doc())) } {
+        let row = create_recipe("at-token", "1", "Pancakes")?
+        assert row.id == "12"
+        assert row.summary == "Pancakes"
+        create_recipe("at-token", "1", "Pancakes", .Some("Sunday brunch"), .Some("1"))?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 2
+        assert sent[0u64].method is .Post
+        assert sent[0u64].url.ends_with("/api/frames/1/meals/recipes")
+        let null_description = "{\"summary\":\"Pancakes\",\"description\":null}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(null_description) }
+        let full = "{\"summary\":\"Pancakes\",\"description\":\"Sunday brunch\",\"meal_category_id\":\"1\"}"
+        assert sent[1u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(full) }
+    }
+}
+
+test "update_recipe PATCHes only the set fields" {
+    provide { http.Client.Stub(route(one_recipe_doc())) } {
+        let row = update_recipe("at-token", "1", "12", RecipePatch { summary: .Some("Renamed") })?
+        assert row.id == "12"
+        update_recipe("at-token", "1", "12", RecipePatch { description: .Some("new text") })?
+        update_recipe("at-token", "1", "12", RecipePatch { meal_category_id: .Some("2") })?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 3
+        assert sent[0u64].method is http.Method.Patch
+        assert sent[0u64].url.ends_with("/api/frames/1/meals/recipes/12")
+        let renamed = "{\"summary\":\"Renamed\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(renamed) }
+        let described = "{\"description\":\"new text\"}"
+        assert sent[1u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(described) }
+        let recategorized = "{\"meal_category_id\":\"2\"}"
+        assert sent[2u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(recategorized) }
+    }
+}
+
+test "an update echo without fields falls back to the known recipe id" {
+    provide { http.Client.Stub(route("{\"data\": {}}")) } {
+        let row = update_recipe("at-token", "1", "42", RecipePatch { summary: .Some("Renamed") })?
+        assert row.id == "42"
+        assert row.summary == ""
+    }
+}
+
+test "delete_recipe sends a plain DELETE and returns true on 2xx" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: 204u16 }))) } {
+        assert delete_recipe("at-token", "1", "13")?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Delete
+        assert sent[0u64].url.ends_with("/api/frames/1/meals/recipes/13")
+        assert sent[0u64].body is .Empty
+    }
+}
+
+test "add_recipe_to_grocery_list POSTs an empty document to the sub-resource" {
+    provide { http.Client.Stub(route("{\"data\": {\"id\": \"7\"}}")) } {
+        let out = add_recipe_to_grocery_list("at-token", "1", "12")?
+        assert out.contains("\"id\": \"7\"")
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Post
+        assert sent[0u64].url.ends_with("/api/frames/1/meals/recipes/12/add_to_grocery_list")
+        let empty = "{}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(empty) }
+    }
+}
+
+test "a 401 maps to the refresh-me Auth error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: 401u16 }))) } {
+        let auth = try {
+            get_meals("stale-token", "1", "2026-11-01", "2026-11-30")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert auth
+        let write_auth = try {
+            create_recipe("stale-token", "1", "Pancakes")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert write_auth
+    }
+}
+
+test "a non-json 200 is an Api error that describes the body" {
+    provide { http.Client.Stub(route("<html>portal</html>")) } {
+        let api = try {
+            get_meals("at-token", "1", "2026-11-01", "2026-11-30")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert api.contains("an HTML page")
+        assert !api.contains("portal")
+        let write_api = try {
+            create_recipe("at-token", "1", "Pancakes")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert write_api.contains("non-JSON")
+        assert !write_api.contains("portal")
+    }
+}
+
+test "a document without a data member is an Api error" {
+    provide { http.Client.Stub(route("{}")) } {
+        let api = try {
+            get_meals("at-token", "1", "2026-11-01", "2026-11-30")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("no data member")
+        let recipes_api = try {
+            get_recipes("at-token", "1")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert recipes_api.contains("no data member")
+    }
+}
+
+test "an id that is not a plain segment is refused before any request" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let api = try {
+            get_meals("at-token", "../frames/other", "2026-11-01", "2026-11-30")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("refusing")
+        let recipe_api = try {
+            delete_recipe("at-token", "1", "../meals/recipes/12")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert recipe_api.contains("refusing")
+        let category_api = try {
+            create_meal_sitting("at-token", "1", "2026-11-11", "a/b", .None)?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert category_api.contains("refusing")
+        assert http.ClientStubCtrl.request_count() == 0
+    }
+}

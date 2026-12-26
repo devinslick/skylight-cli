@@ -1,0 +1,491 @@
+namespace skylight_cli.calendar
+
+// The calendar domain: the date-windowed event feed, event create / update /
+// delete, the frame's connected source calendars, and its categories (the
+// family members). Wire shapes mirror the skylight-api Python client
+// (`skylight_api/client.py`, calendar section) exactly:
+// - `get_calendar_events` always sends `date_min`, `date_max` and `timezone`
+//   as query params (the library's defaults: `timezone="UTC"`).
+// - the create body is FLAT and always carries the six fixed keys —
+//   `summary`, `starts_at`, `ends_at`, `all_day`, `timezone`, `kind` — with
+//   the optional ones (`description`, `location`, `category_ids`,
+//   `calendar_account_id`, `calendar_id`, `rrule`) sent only when set (the
+//   library's `_compact`: the API rejects explicit nulls here). Omitting
+//   both source ids lands the event on the frame's own Skylight calendar;
+//   `category_ids` assigns the event to family members.
+// - updates on the wire use PUT; this module sends the same partial payload
+//   with PATCH via the shared api layer because that layer exposes PATCH
+//   (Rails routes PATCH and PUT to the same update action — the lists
+//   module makes the same call).
+// - `rrule` is a list of strings (RRULE lines), not a single string.
+// - `get_categories` sends `include_profiles=true` unless the caller asks
+//   otherwise; when false the param is dropped entirely (the library drops
+//   None params rather than sending "false").
+// - the library marks source_calendars/categories reads cacheable (client
+//   side ETags); this CLI has no response cache, so nothing is sent.
+// Errors come from the shared API layer (`skylight_cli.api.ApiError`): 401
+// maps to `Auth` so the caller can run the refresh cascade and retry once;
+// anything else is terminal. Bodies are described by class, never quoted.
+// Ids are guarded like the library's `_id()`: a hostile id (`../chores/1`)
+// must not redirect a calendar write at another frame's records.
+
+/// One calendar event row as the CLI shows it. `starts_at`/`ends_at` are the
+/// wire's local timestamps ("2026-10-20T15:00:00"); `rrule` is empty for
+/// one-off events. `calendar_account_id`/`calendar_id` name the connected
+/// source calendar the event came from (`.None` for Skylight's own).
+pub struct EventRow {
+    pub id: str
+    pub summary: str
+    pub starts_at: Option<str>
+    pub ends_at: Option<str>
+    pub all_day: bool
+    pub description: Option<str>
+    pub location: Option<str>
+    pub category_ids: Vec<str>
+    pub rrule: Vec<str>
+    pub timezone: Option<str>
+    pub kind: Option<str>
+    pub calendar_account_id: Option<str>
+    pub calendar_id: Option<str>
+}
+
+/// One connected source calendar (Google, iCloud, …) an event can be aimed
+/// at via its `calendar_account_id` + `calendar_id`.
+pub struct SourceCalendarRow {
+    pub id: str
+    pub name: Option<str>
+    pub color: Option<str>
+    pub provider: Option<str>
+    pub calendar_account_id: Option<str>
+    pub calendar_id: Option<str>
+}
+
+/// One category — a family member events/chores/rewards are assigned to.
+pub struct CategoryRow {
+    pub id: str
+    pub name: Option<str>
+    pub color: Option<str>
+}
+
+/// A partial edit of an event: only the fields the caller set are sent, so
+/// `.Some(false)` stays explicit and `.None` drops (the library's plain-JSON
+/// `attributes` dict semantics, with its documented wire names).
+@derive(std.Json)
+pub struct EventEdit {
+    @std.Json(omit_empty: true) pub summary: Option<str> = .None
+    @std.Json(omit_empty: true) pub starts_at: Option<str> = .None
+    @std.Json(omit_empty: true) pub ends_at: Option<str> = .None
+    @std.Json(omit_empty: true) pub all_day: Option<bool> = .None
+    @std.Json(omit_empty: true) pub description: Option<str> = .None
+    @std.Json(omit_empty: true) pub location: Option<str> = .None
+    @std.Json(omit_empty: true) pub category_ids: Option<Vec<str>> = .None
+    @std.Json(omit_empty: true) pub rrule: Option<Vec<str>> = .None
+    @std.Json(omit_empty: true) pub timezone: Option<str> = .None
+}
+
+/// The flat create body in the library's exact key order — the six fixed
+/// keys always go out, the six optional ones only when set.
+@derive(std.Json)
+struct CreateEventBody {
+    summary: str
+    starts_at: str
+    ends_at: str
+    all_day: bool
+    timezone: str
+    kind: str
+    @std.Json(omit_empty: true) description: Option<str>
+    @std.Json(omit_empty: true) location: Option<str>
+    @std.Json(omit_empty: true) category_ids: Option<Vec<str>>
+    @std.Json(omit_empty: true) calendar_account_id: Option<str>
+    @std.Json(omit_empty: true) calendar_id: Option<str>
+    @std.Json(omit_empty: true) rrule: Option<Vec<str>>
+}
+
+// ── Response documents (tolerant decode: every field optional) ──
+
+@derive(std.Json)
+struct EventAttrs {
+    summary: Option<str>
+    starts_at: Option<str>
+    ends_at: Option<str>
+    all_day: Option<bool>
+    description: Option<str>
+    location: Option<str>
+    category_ids: Option<Vec<str>>
+    rrule: Option<Vec<str>>
+    timezone: Option<str>
+    kind: Option<str>
+    calendar_account_id: Option<str>
+    calendar_id: Option<str>
+}
+
+@derive(std.Json)
+struct EventItem {
+    id: Option<str>
+    attributes: Option<EventAttrs>
+}
+
+@derive(std.Json)
+struct EventsDoc {
+    data: Option<Vec<EventItem>>
+}
+
+@derive(std.Json)
+struct OneEventDoc {
+    data: Option<EventItem>
+}
+
+@derive(std.Json)
+struct SourceCalendarAttrs {
+    name: Option<str>
+    color: Option<str>
+    provider: Option<str>
+    calendar_account_id: Option<str>
+    calendar_id: Option<str>
+}
+
+@derive(std.Json)
+struct SourceCalendarItem {
+    id: Option<str>
+    attributes: Option<SourceCalendarAttrs>
+}
+
+@derive(std.Json)
+struct SourceCalendarsDoc {
+    data: Option<Vec<SourceCalendarItem>>
+}
+
+@derive(std.Json)
+struct CategoryAttrs {
+    name: Option<str>
+    color: Option<str>
+}
+
+@derive(std.Json)
+struct CategoryItem {
+    id: Option<str>
+    attributes: Option<CategoryAttrs>
+}
+
+@derive(std.Json)
+struct CategoriesDoc {
+    data: Option<Vec<CategoryItem>>
+}
+
+// ── Path guard (the chores module's _id-guard, verbatim) ──
+
+/// An id may only be `[A-Za-z0-9_-]+`: the paths are built as strings, and a
+/// crafted id like `../chores/1` could otherwise steer a request at another
+/// frame's records (the same guard the Python client enforces with `_id`).
+fn id_safe(move v: str) -> bool {
+    if v.len() == 0 {
+        return false
+    }
+    for i in 0..v.len() {
+        let b = v.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+fn guard_id(move id: str, what: str) fails { skylight_cli.api.ApiError } {
+    if !id_safe(id.clone()) {
+        fail skylight_cli.api.ApiError.Api { detail: "refusing to build the request: ${what} \"${id}\" is not a plain id segment" }
+    }
+}
+
+// ── Response parsing ──
+
+fn event_row(move item: EventItem) -> Option<EventRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let attrs = (item.attributes ?? EventAttrs {
+        summary: .None
+        starts_at: .None
+        ends_at: .None
+        all_day: .None
+        description: .None
+        location: .None
+        category_ids: .None
+        rrule: .None
+        timezone: .None
+        kind: .None
+        calendar_account_id: .None
+        calendar_id: .None
+    })
+    .Some(EventRow {
+        id: id
+        summary: (attrs.summary ?? "")
+        starts_at: attrs.starts_at
+        ends_at: attrs.ends_at
+        all_day: (attrs.all_day ?? false)
+        description: attrs.description
+        location: attrs.location
+        category_ids: (attrs.category_ids ?? [])
+        rrule: (attrs.rrule ?? [])
+        timezone: attrs.timezone
+        kind: attrs.kind
+        calendar_account_id: attrs.calendar_account_id
+        calendar_id: attrs.calendar_id
+    })
+}
+
+fn fallback_event_row(fallback_id: str) -> EventRow {
+    EventRow {
+        id: fallback_id.clone()
+        summary: ""
+        starts_at: .None
+        ends_at: .None
+        all_day: false
+        description: .None
+        location: .None
+        category_ids: []
+        rrule: []
+        timezone: .None
+        kind: .None
+        calendar_account_id: .None
+        calendar_id: .None
+    }
+}
+
+/// Lenient for the listing: a resource without an id is skipped, missing
+/// attributes become empty defaults (the chores module behaves the same).
+fn parse_events(text: str, what: str) -> Vec<EventRow> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<EventsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    let out: Vec<EventRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? EventItem { id: .None, attributes: .None })
+        match event_row(item) {
+            .Some(row) => out.push(row),
+            .None => continue,
+        }
+    }
+    out
+}
+
+/// One echoed event record (create / update). When the echo carries no id,
+/// the row falls back to the id the caller named (the rewards module's rule).
+fn parse_one_event(text: str, what: str, fallback_id: str) -> EventRow fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<OneEventDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let item = match doc.data {
+        .Some(i) => i
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    match event_row(item) {
+        .Some(r) => r
+        .None => fallback_event_row(fallback_id),
+    }
+}
+
+fn parse_source_calendars(text: str, what: str) -> Vec<SourceCalendarRow> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<SourceCalendarsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    let out: Vec<SourceCalendarRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? SourceCalendarItem { id: .None, attributes: .None })
+        let .Some(id) = item.id else {
+            continue
+        }
+        let attrs = (item.attributes ?? SourceCalendarAttrs {
+            name: .None
+            color: .None
+            provider: .None
+            calendar_account_id: .None
+            calendar_id: .None
+        })
+        out.push(SourceCalendarRow {
+            id: id
+            name: attrs.name
+            color: attrs.color
+            provider: attrs.provider
+            calendar_account_id: attrs.calendar_account_id
+            calendar_id: attrs.calendar_id
+        })
+    }
+    out
+}
+
+fn parse_categories(text: str, what: str) -> Vec<CategoryRow> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<CategoriesDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    let out: Vec<CategoryRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? CategoryItem { id: .None, attributes: .None })
+        let .Some(id) = item.id else {
+            continue
+        }
+        let attrs = (item.attributes ?? CategoryAttrs { name: .None, color: .None })
+        out.push(CategoryRow {
+            id: id
+            name: attrs.name
+            color: attrs.color
+        })
+    }
+    out
+}
+
+// ── Public operations ──
+
+/// Calendar events on a frame whose occurrences fall in the
+/// `[date_min, date_max]` window (both `YYYY-MM-DD`), evaluated in
+/// `timezone` (IANA name, e.g. "America/Chicago"; the library's default is
+/// "UTC"). All three params always go out, mirroring the library.
+pub fn get_calendar_events(
+    move token: str,
+    move frame_id: str,
+    move date_min: str,
+    move date_max: str,
+    move timezone: str,
+) -> Vec<EventRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/calendar_events"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = []
+    params.push(skylight_cli.api.Pair { name: "date_min", value: date_min })
+    params.push(skylight_cli.api.Pair { name: "date_max", value: date_max })
+    params.push(skylight_cli.api.Pair { name: "timezone", value: timezone })
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    parse_events(text, "calendar events")?
+}
+
+/// Create a calendar event on a frame. Plain-JSON flat body, no JSON:API
+/// envelope: `summary`/`starts_at`/`ends_at` are required, `all_day`,
+/// `timezone` (default "UTC") and `kind` (default "standard") always go out,
+/// and the rest only when set — omit `calendar_account_id`/`calendar_id` to
+/// land the event on the frame's own Skylight calendar, pass
+/// `category_ids` to assign family members, `rrule` for recurrence (a list
+/// of RRULE lines). Returns the echoed event row.
+pub fn create_calendar_event(
+    move token: str,
+    move frame_id: str,
+    move summary: str,
+    move starts_at: str,
+    move ends_at: str,
+    move all_day: bool = false,
+    move description: Option<str> = .None,
+    move location: Option<str> = .None,
+    move category_ids: Option<Vec<str>> = .None,
+    move calendar_account_id: Option<str> = .None,
+    move calendar_id: Option<str> = .None,
+    move rrule: Option<Vec<str>> = .None,
+    move timezone: str = "UTC",
+    move kind: str = "standard",
+) -> EventRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/calendar_events"
+    let body = std.json.encode<CreateEventBody>(CreateEventBody {
+        summary: summary
+        starts_at: starts_at
+        ends_at: ends_at
+        all_day: all_day
+        timezone: timezone
+        kind: kind
+        description: description
+        location: location
+        category_ids: category_ids
+        calendar_account_id: calendar_account_id
+        calendar_id: calendar_id
+        rrule: rrule
+    })
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "POST ${path}"
+    })?
+    parse_one_event(text, "calendar event create", "")?
+}
+
+/// Partial update of a calendar event — only the set fields of `edit` go
+/// out (wire names: `summary`, `starts_at`, `ends_at`, `all_day`,
+/// `description`, `location`, `category_ids`, `rrule`, `timezone`). Returns
+/// the echoed event row.
+pub fn update_calendar_event(
+    move token: str,
+    move frame_id: str,
+    move event_id: str,
+    move edit: EventEdit,
+) -> EventRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(event_id.clone(), "the event id")?
+    let path = "/api/frames/${frame_id}/calendar_events/${event_id}"
+    let body = std.json.encode<EventEdit>(edit)
+    let text = skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "PATCH ${path}"
+    })?
+    parse_one_event(text, "calendar event update", event_id)?
+}
+
+/// Delete a calendar event outright; true once the server answers 2xx.
+pub fn delete_calendar_event(move token: str, move frame_id: str, move event_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(event_id.clone(), "the event id")?
+    let path = "/api/frames/${frame_id}/calendar_events/${event_id}"
+    let what = "DELETE ${path}"
+    skylight_cli.api.delete_json(path, token, what)?
+    true
+}
+
+/// The frame's connected source calendars (Google, iCloud, …). A row's
+/// `calendar_account_id` + `calendar_id` are what `create_calendar_event`
+/// targets to land an event on that source.
+pub fn get_source_calendars(move token: str, move frame_id: str) -> Vec<SourceCalendarRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/source_calendars"
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    parse_source_calendars(text, "source calendars")?
+}
+
+/// The frame's categories — the family members events/chores/rewards are
+/// assigned to. `include_profiles` (default true, the library's default)
+/// asks the server to bundle each member's profile; with false the param is
+/// dropped entirely, mirroring the library's None-param handling.
+pub fn get_categories(
+    move token: str,
+    move frame_id: str,
+    move include_profiles: bool = true,
+) -> Vec<CategoryRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/categories"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = []
+    if include_profiles {
+        params.push(skylight_cli.api.Pair { name: "include_profiles", value: "true" })
+    }
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    parse_categories(text, "categories")?
+}

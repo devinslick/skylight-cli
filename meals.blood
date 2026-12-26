@@ -1,0 +1,554 @@
+namespace skylight_cli.meals
+
+// The meals + recipes domain: the date-windowed meal sittings feed, the
+// frame's meal slots (categories), scheduling a sitting, and recipe CRUD
+// plus pushing a recipe onto the grocery list. Wire shapes mirror the
+// skylight-api Python client (`skylight_api/client.py`, Meals section)
+// exactly: the sitting create body always carries `date` and
+// `meal_category_id` with `meal_recipe_id` only when a recipe is picked; the
+// recipe create body always carries `description` (null included) with
+// `meal_category_id` only when set; `update_recipe` is a plain-JSON PATCH of
+// only the fields the caller set; adding to the grocery list POSTs an empty
+// document. Errors come from the shared API layer
+// (`skylight_cli.api.ApiError`): 401 maps to `Auth` so the caller can run
+// the refresh cascade and retry once; anything else is terminal. Bodies are
+// described by class, never quoted.
+
+/// One scheduled meal sitting (a slot on a date). `recipe_id` is `.None` for
+/// a blocked slot — the slot is reserved without a recipe picked yet.
+pub struct MealSittingRow {
+    pub id: str
+    pub date: Option<str>
+    /// The member slot the sitting belongs to (`meal_category` relationship).
+    pub meal_category_id: Option<str>
+    /// The picked recipe (`meal_recipe` relationship), `.None` when blocked.
+    pub recipe_id: Option<str>
+}
+
+/// One meal slot for the frame (Breakfast, Lunch, Dinner, Snack).
+pub struct MealCategoryRow {
+    pub id: str
+    pub name: str
+    pub emoji_icon: Option<str>
+    pub position: Option<i64>
+}
+
+/// One recipe. `meal_category_id` is the recipe's default slot when the
+/// response carries the `meal_category` relationship.
+pub struct RecipeRow {
+    pub id: str
+    pub summary: str
+    pub description: Option<str>
+    pub meal_category_id: Option<str>
+}
+
+/// The meals feed: the sittings in the window plus the related records the
+/// server folds into the JSON:API `included` member (slots and recipes).
+pub struct MealsPage {
+    pub sittings: Vec<MealSittingRow>
+    pub categories: Vec<MealCategoryRow>
+    pub recipes: Vec<RecipeRow>
+}
+
+/// The fields a recipe update may change — only the present keys go on the
+/// wire, mirroring the reference client's `attributes` dict semantics.
+@derive(std.Json)
+pub struct RecipePatch {
+    @std.Json(omit_empty: true) pub summary: Option<str> = .None
+    @std.Json(omit_empty: true) pub description: Option<str> = .None
+    @std.Json(omit_empty: true) pub meal_category_id: Option<str> = .None
+}
+
+// ── Response documents (tolerant decode: every field optional) ──
+
+@derive(std.Json)
+struct RelNode {
+    id: Option<str>
+}
+
+@derive(std.Json)
+struct ToOneRel {
+    data: Option<RelNode>
+}
+
+@derive(std.Json)
+struct SittingRels {
+    meal_category: Option<ToOneRel>
+    meal_recipe: Option<ToOneRel>
+}
+
+@derive(std.Json)
+struct SittingAttrs {
+    date: Option<str>
+}
+
+@derive(std.Json)
+struct SittingItem {
+    id: Option<str>
+    attributes: Option<SittingAttrs>
+    relationships: Option<SittingRels>
+}
+
+@derive(std.Json)
+struct SittingsDoc {
+    data: Option<Vec<SittingItem>>
+    included: Option<Vec<IncludedRes>>
+}
+
+@derive(std.Json)
+struct OneSittingDoc {
+    data: Option<SittingItem>
+}
+
+/// A union decoder for `included` members: meal slots carry `name` (and
+/// usually `position`/`emoji_icon`), recipes carry `summary`; the `type`
+/// discriminator wins when present, presence of the attribute decides
+/// otherwise. Missing members decode as `.None`.
+@derive(std.Json)
+struct IncludedAttrs {
+    name: Option<str>
+    emoji_icon: Option<str>
+    position: Option<i64>
+    summary: Option<str>
+    description: Option<str>
+}
+
+@derive(std.Json)
+struct IncludedRes {
+    id: Option<str>
+    r#type: Option<str>
+    attributes: Option<IncludedAttrs>
+}
+
+@derive(std.Json)
+struct CategoryAttrs {
+    name: Option<str>
+    emoji_icon: Option<str>
+    position: Option<i64>
+}
+
+@derive(std.Json)
+struct CategoryItem {
+    id: Option<str>
+    attributes: Option<CategoryAttrs>
+}
+
+@derive(std.Json)
+struct CategoriesDoc {
+    data: Option<Vec<CategoryItem>>
+}
+
+@derive(std.Json)
+struct RecipeRels {
+    meal_category: Option<ToOneRel>
+}
+
+@derive(std.Json)
+struct RecipeAttrs {
+    summary: Option<str>
+    description: Option<str>
+}
+
+@derive(std.Json)
+struct RecipeItem {
+    id: Option<str>
+    attributes: Option<RecipeAttrs>
+    relationships: Option<RecipeRels>
+}
+
+@derive(std.Json)
+struct RecipesDoc {
+    data: Option<Vec<RecipeItem>>
+}
+
+@derive(std.Json)
+struct OneRecipeDoc {
+    data: Option<RecipeItem>
+}
+
+// ── Request bodies (payload keys mirror the reference client exactly) ──
+
+/// Sitting create: `date` and `meal_category_id` are always sent;
+/// `meal_recipe_id` only when a recipe is picked (the reference client's
+/// compact semantics).
+@derive(std.Json)
+struct CreateSittingBody {
+    date: str
+    meal_category_id: str
+    @std.Json(omit_empty: true) meal_recipe_id: Option<str>
+}
+
+/// Recipe create is a flat plain-JSON body: `summary` and `description` are
+/// always sent (an unset description goes out as null), `meal_category_id`
+/// only when set.
+@derive(std.Json)
+struct CreateRecipeBody {
+    summary: str
+    description: Option<str>
+    @std.Json(omit_empty: true) meal_category_id: Option<str>
+}
+
+// ── Path guard ──
+
+/// An id may only be `[A-Za-z0-9_-]+`: the paths are built as strings, and a
+/// crafted id like `../chores/1` could otherwise steer a request at another
+/// frame's records (the same guard the Python client enforces with `_id`).
+fn id_safe(move v: str) -> bool {
+    if v.len() == 0 {
+        return false
+    }
+    for i in 0..v.len() {
+        let b = v.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+fn guard_id(move id: str, what: str) fails { skylight_cli.api.ApiError } {
+    if !id_safe(id.clone()) {
+        fail skylight_cli.api.ApiError.Api { detail: "refusing to build the request: ${what} \"${id}\" is not a plain id segment" }
+    }
+}
+
+// ── Response parsing ──
+
+fn to_one_id(move rel: Option<ToOneRel>) -> Option<str> {
+    let one = (rel ?? ToOneRel { data: .None })
+    let node = (one.data ?? RelNode { id: .None })
+    node.id
+}
+
+fn sitting_row(move item: SittingItem) -> Option<MealSittingRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let attrs = (item.attributes ?? SittingAttrs { date: .None })
+    let rels = (item.relationships ?? SittingRels { meal_category: .None, meal_recipe: .None })
+    .Some(MealSittingRow {
+        id: id
+        date: attrs.date
+        meal_category_id: to_one_id(rels.meal_category)
+        recipe_id: to_one_id(rels.meal_recipe)
+    })
+}
+
+fn fallback_sitting_row() -> MealSittingRow {
+    MealSittingRow {
+        id: ""
+        date: .None
+        meal_category_id: .None
+        recipe_id: .None
+    }
+}
+
+/// Tolerant for listings: a resource without an id is skipped, missing
+/// attributes fall back like the sibling modules.
+fn loose_category_row(move item: CategoryItem) -> Option<MealCategoryRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let attrs = (item.attributes ?? CategoryAttrs { name: .None, emoji_icon: .None, position: .None })
+    .Some(MealCategoryRow {
+        id: id
+        name: (attrs.name ?? "")
+        emoji_icon: attrs.emoji_icon
+        position: attrs.position
+    })
+}
+
+fn data_recipe_row(move item: RecipeItem) -> Option<RecipeRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let attrs = (item.attributes ?? RecipeAttrs { summary: .None, description: .None })
+    let rels = (item.relationships ?? RecipeRels { meal_category: .None })
+    .Some(RecipeRow {
+        id: id
+        summary: (attrs.summary ?? "")
+        description: attrs.description
+        meal_category_id: to_one_id(rels.meal_category)
+    })
+}
+
+fn included_category_row(move item: IncludedRes) -> Option<MealCategoryRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let kind = (item.type ?? "")
+    let attrs = (item.attributes ?? IncludedAttrs { name: .None, emoji_icon: .None, position: .None, summary: .None, description: .None })
+    let is_category = kind == "meal_category" || (kind.len() == 0 && attrs.name is .Some(_))
+    if !is_category {
+        return .None
+    }
+    .Some(MealCategoryRow {
+        id: id
+        name: (attrs.name ?? "")
+        emoji_icon: attrs.emoji_icon
+        position: attrs.position
+    })
+}
+
+fn included_recipe_row(move item: IncludedRes) -> Option<RecipeRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let kind = (item.type ?? "")
+    let attrs = (item.attributes ?? IncludedAttrs { name: .None, emoji_icon: .None, position: .None, summary: .None, description: .None })
+    let is_recipe = kind == "meal_recipe" || (kind.len() == 0 && attrs.summary is .Some(_))
+    if !is_recipe {
+        return .None
+    }
+    .Some(RecipeRow {
+        id: id
+        summary: (attrs.summary ?? "")
+        description: attrs.description
+        meal_category_id: .None
+    })
+}
+
+/// One echoed recipe record (create / update / fetch). When the echo carries
+/// no id, the row falls back to the id the caller named.
+fn parse_one_recipe(move text: str, what: str, move fallback_id: str) -> RecipeRow fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<OneRecipeDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let item = match doc.data {
+        .Some(i) => i
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    match data_recipe_row(item) {
+        .Some(r) => r
+        .None => RecipeRow {
+            id: fallback_id
+            summary: ""
+            description: .None
+            meal_category_id: .None
+        },
+    }
+}
+
+// ── Public operations ──
+
+/// The meal sittings on a frame inside the `[date_min, date_max]` window,
+/// with the related slots and recipes folded into the JSON:API `included`
+/// member. The include list mirrors the web app (`meal_category,meal_recipe`)
+/// — without it the slots and recipes are missing from the feed entirely.
+pub fn get_meals(move token: str, move frame_id: str, move date_min: str, move date_max: str) -> MealsPage needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/meals/sittings"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = []
+    params.push(skylight_cli.api.Pair { name: "date_min", value: date_min })
+    params.push(skylight_cli.api.Pair { name: "date_max", value: date_max })
+    params.push(skylight_cli.api.Pair { name: "include", value: "meal_category,meal_recipe" })
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    let doc = try {
+        std.json.decode<SittingsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON meals response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "meals response has no data member" },
+    }
+    let sittings: Vec<MealSittingRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? SittingItem { id: .None, attributes: .None, relationships: .None })
+        match sitting_row(item) {
+            .Some(row) => sittings.push(row)
+            .None => continue,
+        }
+    }
+    let categories: Vec<MealCategoryRow> = []
+    let recipes: Vec<RecipeRow> = []
+    let included = (doc.included ?? [])
+    for i in 0..included.len() {
+        let item = (included.get_cloned(i) ?? IncludedRes { id: .None, type: .None, attributes: .None })
+        if included_category_row(item.clone()) is .Some(row) {
+            categories.push(row)
+        }
+        if included_recipe_row(item) is .Some(row) {
+            recipes.push(row)
+        }
+    }
+    MealsPage {
+        sittings: sittings
+        categories: categories
+        recipes: recipes
+    }
+}
+
+/// Meal slots for the frame (Breakfast, Lunch, Dinner, Snack).
+pub fn get_meal_categories(move token: str, move frame_id: str) -> Vec<MealCategoryRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/meals/categories"
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    let doc = try {
+        std.json.decode<CategoriesDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON meal categories response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "meal categories response has no data member" },
+    }
+    let out: Vec<MealCategoryRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? CategoryItem { id: .None, attributes: .None })
+        match loose_category_row(item) {
+            .Some(row) => out.push(row)
+            .None => continue,
+        }
+    }
+    out
+}
+
+/// Schedule a meal into a slot on a date (plain-JSON body). Omit `recipe_id`
+/// to block out the slot without picking a recipe. Returns the echoed
+/// sitting; when the echo carries no id, the row comes back with an empty id.
+pub fn create_meal_sitting(move token: str, move frame_id: str, move date: str, move meal_category_id: str, move recipe_id: Option<str> = .None) -> MealSittingRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(meal_category_id.clone(), "the meal category id")?
+    if recipe_id is .Some(r) {
+        guard_id(r.clone(), "the recipe id")?
+    }
+    let path = "/api/frames/${frame_id}/meals/sittings"
+    let what = "POST ${path}"
+    let body = std.json.encode<CreateSittingBody>(CreateSittingBody {
+        date: date
+        meal_category_id: meal_category_id
+        meal_recipe_id: recipe_id
+    })
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: what
+    })?
+    let doc = try {
+        std.json.decode<OneSittingDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON meal sitting response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    match doc.data {
+        .Some(item) => match sitting_row(item) {
+            .Some(row) => row
+            .None => fallback_sitting_row(),
+        }
+        .None => fallback_sitting_row(),
+    }
+}
+
+/// The frame's recipes. `include` mirrors the reference client's default
+/// (`meal_category`): the related slot records ride in the JSON:API
+/// `included` member.
+pub fn get_recipes(move token: str, move frame_id: str, move include: str = "meal_category") -> Vec<RecipeRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/meals/recipes"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = []
+    params.push(skylight_cli.api.Pair { name: "include", value: include })
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    let doc = try {
+        std.json.decode<RecipesDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON recipes response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "recipes response has no data member" },
+    }
+    let out: Vec<RecipeRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? RecipeItem { id: .None, attributes: .None, relationships: .None })
+        match data_recipe_row(item) {
+            .Some(row) => out.push(row)
+            .None => continue,
+        }
+    }
+    out
+}
+
+/// One recipe by id.
+pub fn get_recipe(move token: str, move frame_id: str, move recipe_id: str) -> RecipeRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(recipe_id.clone(), "the recipe id")?
+    let path = "/api/frames/${frame_id}/meals/recipes/${recipe_id}"
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    parse_one_recipe(text, "recipe fetch", move recipe_id)?
+}
+
+/// Create a recipe (plain-JSON body, no JSON:API envelope). `description`
+/// always goes out — as null when unset — and `meal_category_id` only when
+/// set, mirroring the reference client. Returns the echoed recipe; when the
+/// echo carries no id, the row comes back with an empty id.
+pub fn create_recipe(move token: str, move frame_id: str, move summary: str, move description: Option<str> = .None, move meal_category_id: Option<str> = .None) -> RecipeRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    if meal_category_id is .Some(c) {
+        guard_id(c.clone(), "the meal category id")?
+    }
+    let path = "/api/frames/${frame_id}/meals/recipes"
+    let what = "POST ${path}"
+    let body = std.json.encode<CreateRecipeBody>(CreateRecipeBody {
+        summary: summary
+        description: description
+        meal_category_id: meal_category_id
+    })
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: what
+    })?
+    parse_one_recipe(text, "recipe create", "")?
+}
+
+/// Partial update of a recipe (plain-JSON PATCH) — only the set fields of
+/// `patch` go out.
+pub fn update_recipe(move token: str, move frame_id: str, move recipe_id: str, move patch: RecipePatch) -> RecipeRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(recipe_id.clone(), "the recipe id")?
+    let path = "/api/frames/${frame_id}/meals/recipes/${recipe_id}"
+    let what = "PATCH ${path}"
+    let body = std.json.encode<RecipePatch>(patch)
+    let text = skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: what
+    })?
+    parse_one_recipe(text, "recipe update", move recipe_id)?
+}
+
+/// Delete a recipe; true once the server answers 2xx.
+pub fn delete_recipe(move token: str, move frame_id: str, move recipe_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(recipe_id.clone(), "the recipe id")?
+    let path = "/api/frames/${frame_id}/meals/recipes/${recipe_id}"
+    let what = "DELETE ${path}"
+    skylight_cli.api.delete_json(path, token, what)?
+    true
+}
+
+/// Push a recipe's ingredients onto the frame's default grocery list (an
+/// empty JSON document is the whole body). Returns the raw response
+/// document — its shape is not pinned by any fixture yet.
+pub fn add_recipe_to_grocery_list(move token: str, move frame_id: str, move recipe_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(recipe_id.clone(), "the recipe id")?
+    let path = "/api/frames/${frame_id}/meals/recipes/${recipe_id}/add_to_grocery_list"
+    let what = "POST ${path}"
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: "{}"
+        what: what
+    })?
+}

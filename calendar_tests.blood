@@ -1,0 +1,315 @@
+namespace skylight_cli.calendar
+
+fn page_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+fn stub_replying(body: str) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(body)))
+}
+
+fn stub_status(status: u16) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: status }))
+}
+
+fn empty_event_row() -> EventRow {
+    EventRow {
+        id: ""
+        summary: ""
+        starts_at: .None
+        ends_at: .None
+        all_day: false
+        description: .None
+        location: .None
+        category_ids: []
+        rrule: []
+        timezone: .None
+        kind: .None
+        calendar_account_id: .None
+        calendar_id: .None
+    }
+}
+
+/// The feed shape: a timed recurring event on a connected source calendar,
+/// an all-day event with only the core fields, and a row carrying just an
+/// id and a summary.
+fn events_doc() -> str {
+    "{\"data\": [{\"id\": \"ev-101\", \"type\": \"calendar_event\", \"attributes\": {\"summary\": \"Dentist\", \"starts_at\": \"2026-10-20T15:00:00\", \"ends_at\": \"2026-10-20T16:00:00\", \"all_day\": false, \"description\": \"Six-month checkup\", \"location\": \"2400 Main St\", \"category_ids\": [\"77\"], \"rrule\": [\"RRULE:FREQ=WEEKLY;BYDAY=MO,WE\"], \"timezone\": \"America/Chicago\", \"kind\": \"standard\", \"calendar_account_id\": \"ca1\", \"calendar_id\": \"cal-9\", \"created_at\": \"2026-10-01T09:00:00Z\"}}, {\"id\": \"ev-102\", \"type\": \"calendar_event\", \"attributes\": {\"summary\": \"School holiday\", \"starts_at\": \"2026-10-21T00:00:00\", \"ends_at\": \"2026-10-22T00:00:00\", \"all_day\": true, \"timezone\": \"UTC\", \"kind\": \"standard\"}}, {\"id\": \"ev-103\", \"attributes\": {\"summary\": \"Trash day\"}}]}"
+}
+
+fn created_event_doc() -> str {
+    "{\"data\": {\"id\": \"ev-201\", \"type\": \"calendar_event\", \"attributes\": {\"summary\": \"Dentist\", \"starts_at\": \"2026-10-20T15:00:00\", \"ends_at\": \"2026-10-20T16:00:00\", \"all_day\": false, \"timezone\": \"America/Chicago\", \"kind\": \"standard\", \"category_ids\": [\"77\"]}}}"
+}
+
+fn updated_event_doc() -> str {
+    "{\"data\": {\"id\": \"ev-101\", \"type\": \"calendar_event\", \"attributes\": {\"summary\": \"Orthodontist\", \"starts_at\": \"2026-10-20T15:30:00\", \"ends_at\": \"2026-10-20T16:00:00\", \"all_day\": false, \"timezone\": \"America/Chicago\", \"kind\": \"standard\"}}}"
+}
+
+fn source_calendars_doc() -> str {
+    "{\"data\": [{\"id\": \"sc1\", \"type\": \"source_calendar\", \"attributes\": {\"name\": \"Family Google\", \"provider\": \"google\", \"color\": \"#4285F4\", \"calendar_account_id\": \"ca1\", \"calendar_id\": \"cal-9\"}}, {\"id\": \"sc2\", \"attributes\": {\"name\": \"School (iCloud)\"}}]}"
+}
+
+fn categories_doc() -> str {
+    "{\"data\": [{\"id\": \"77\", \"type\": \"category\", \"attributes\": {\"name\": \"Ada\", \"color\": \"#F5C26B\"}}, {\"id\": \"78\", \"type\": \"category\", \"attributes\": {\"name\": \"Ben\", \"color\": \"#A8D4D3\"}}]}"
+}
+
+test "get_calendar_events parses the feed into rows and always sends the window and timezone" {
+    provide { http.Client.Stub(stub_replying(events_doc())) } {
+        let rows = get_calendar_events("at-token", "1", "2026-10-01", "2026-11-01", "America/Chicago")?
+        assert rows.len() == 3
+        let first = (rows.get_cloned(0) ?? empty_event_row())
+        assert first.id == "ev-101"
+        assert first.summary == "Dentist"
+        assert (first.starts_at ?? "") == "2026-10-20T15:00:00"
+        assert (first.ends_at ?? "") == "2026-10-20T16:00:00"
+        assert !first.all_day
+        assert (first.description ?? "") == "Six-month checkup"
+        assert (first.location ?? "") == "2400 Main St"
+        assert first.category_ids.len() == 1
+        assert (first.category_ids.get_cloned(0) ?? "") == "77"
+        assert first.rrule.len() == 1
+        assert (first.timezone ?? "") == "America/Chicago"
+        assert (first.kind ?? "") == "standard"
+        assert (first.calendar_account_id ?? "") == "ca1"
+        assert (first.calendar_id ?? "") == "cal-9"
+        let second = (rows.get_cloned(1) ?? empty_event_row())
+        assert second.id == "ev-102"
+        assert second.summary == "School holiday"
+        assert second.all_day
+        assert second.category_ids.len() == 0
+        assert second.rrule.len() == 0
+        assert second.calendar_account_id is .None
+        let third = (rows.get_cloned(2) ?? empty_event_row())
+        assert third.id == "ev-103"
+        assert third.summary == "Trash day"
+        assert !third.all_day
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Get
+        assert sent[0u64].url.contains("/api/frames/1/calendar_events?")
+        assert sent[0u64].url.contains("date_min=2026-10-01")
+        assert sent[0u64].url.contains("date_max=2026-11-01")
+        assert sent[0u64].url.contains("timezone=America%2FChicago")
+        assert sent[0u64].headers.get("Authorization") == .Some("Bearer at-token")
+    }
+}
+
+test "an empty events doc comes back as zero rows" {
+    provide { http.Client.Stub(stub_replying("{\"data\": []}")) } {
+        let rows = get_calendar_events("at-token", "1", "2026-10-01", "2026-11-01", "UTC")?
+        assert rows.len() == 0
+    }
+}
+
+test "create_calendar_event sends the flat body with the six fixed keys and drops unset optionals" {
+    provide { http.Client.Stub(stub_replying(created_event_doc())) } {
+        let row = create_calendar_event("at-token", "1", "Dentist", "2026-10-20T15:00:00", "2026-10-20T16:00:00")?
+        assert row.id == "ev-201"
+        assert row.summary == "Dentist"
+        assert row.category_ids.len() == 1
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Post
+        assert sent[0u64].url.ends_with("/api/frames/1/calendar_events")
+        let want = "{\"summary\":\"Dentist\",\"starts_at\":\"2026-10-20T15:00:00\",\"ends_at\":\"2026-10-20T16:00:00\",\"all_day\":false,\"timezone\":\"UTC\",\"kind\":\"standard\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(want) }
+        assert sent[0u64].headers.get("Content-Type") == .Some("application/json")
+    }
+}
+
+test "a fully-specified create carries every optional key in the library's order" {
+    provide { http.Client.Stub(stub_replying(created_event_doc())) } {
+        create_calendar_event("at-token", "1", "Dentist", "2026-10-20T15:00:00", "2026-10-20T16:00:00", true, .Some("Six-month checkup"), .Some("2400 Main St"), .Some(["77", "78"]), .Some("ca1"), .Some("cal-9"), .Some(["RRULE:FREQ=WEEKLY"]), "America/Chicago", "standard")?
+        let sent = http.ClientStubCtrl.requests()
+        let want = "{\"summary\":\"Dentist\",\"starts_at\":\"2026-10-20T15:00:00\",\"ends_at\":\"2026-10-20T16:00:00\",\"all_day\":true,\"timezone\":\"America/Chicago\",\"kind\":\"standard\",\"description\":\"Six-month checkup\",\"location\":\"2400 Main St\",\"category_ids\":[\"77\",\"78\"],\"calendar_account_id\":\"ca1\",\"calendar_id\":\"cal-9\",\"rrule\":[\"RRULE:FREQ=WEEKLY\"]}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(want) }
+    }
+}
+
+test "update_calendar_event sends only the set fields, keeping an explicit false" {
+    provide { http.Client.Stub(stub_replying(updated_event_doc())) } {
+        let row = update_calendar_event("at-token", "1", "ev-101", EventEdit { summary: .Some("Orthodontist"), starts_at: .Some("2026-10-20T15:30:00") })?
+        assert row.id == "ev-101"
+        assert row.summary == "Orthodontist"
+        update_calendar_event("at-token", "1", "ev-101", EventEdit { all_day: .Some(false) })?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 2
+        assert sent[0u64].method is .Patch
+        assert sent[0u64].url.ends_with("/api/frames/1/calendar_events/ev-101")
+        let two = "{\"summary\":\"Orthodontist\",\"starts_at\":\"2026-10-20T15:30:00\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(two) }
+        let explicit_false = "{\"all_day\":false}"
+        assert sent[1u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(explicit_false) }
+    }
+}
+
+test "delete_calendar_event sends a plain DELETE and reads the empty body as success" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: 200u16 }))) } {
+        assert delete_calendar_event("at-token", "1", "ev-103")?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Delete
+        assert sent[0u64].url.ends_with("/api/frames/1/calendar_events/ev-103")
+        assert sent[0u64].body is .Empty
+    }
+}
+
+test "get_source_calendars parses the connected calendars" {
+    provide { http.Client.Stub(stub_replying(source_calendars_doc())) } {
+        let rows = get_source_calendars("at-token", "1")?
+        assert rows.len() == 2
+        let first = (rows.get_cloned(0) ?? SourceCalendarRow { id: "", name: .None, color: .None, provider: .None, calendar_account_id: .None, calendar_id: .None })
+        assert first.id == "sc1"
+        assert (first.name ?? "") == "Family Google"
+        assert (first.provider ?? "") == "google"
+        assert (first.calendar_account_id ?? "") == "ca1"
+        assert (first.calendar_id ?? "") == "cal-9"
+        let second = (rows.get_cloned(1) ?? SourceCalendarRow { id: "", name: .None, color: .None, provider: .None, calendar_account_id: .None, calendar_id: .None })
+        assert second.id == "sc2"
+        assert (second.name ?? "") == "School (iCloud)"
+        assert second.provider is .None
+        let sent = http.ClientStubCtrl.requests()
+        assert sent[0u64].url.ends_with("/api/frames/1/source_calendars")
+        assert !sent[0u64].url.contains("?")
+    }
+}
+
+test "get_categories parses members and drops include_profiles when false" {
+    provide { http.Client.Stub(stub_replying(categories_doc())) } {
+        let rows = get_categories("at-token", "1")?
+        assert rows.len() == 2
+        let first = (rows.get_cloned(0) ?? CategoryRow { id: "", name: .None, color: .None })
+        assert first.id == "77"
+        assert (first.name ?? "") == "Ada"
+        assert (first.color ?? "") == "#F5C26B"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].url.ends_with("/api/frames/1/categories?include_profiles=true")
+        let bare = get_categories("at-token", "1", false)?
+        assert bare.len() == 2
+        let sent2 = http.ClientStubCtrl.requests()
+        assert sent2.len() == 2
+        assert sent2[1u64].url.ends_with("/api/frames/1/categories")
+        assert !sent2[1u64].url.contains("include_profiles")
+    }
+}
+
+test "a 401 maps to the refresh-me Auth error on reads and writes" {
+    provide { http.Client.Stub(stub_status(401u16)) } {
+        let read_auth = try {
+            get_calendar_events("stale-token", "1", "2026-10-01", "2026-11-01", "UTC")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert read_auth
+        let create_auth = try {
+            create_calendar_event("stale-token", "1", "Dentist", "2026-10-20T15:00:00", "2026-10-20T16:00:00")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert create_auth
+        let update_auth = try {
+            update_calendar_event("stale-token", "1", "ev-101", EventEdit { summary: .Some("x") })?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert update_auth
+        let delete_auth = try {
+            delete_calendar_event("stale-token", "1", "ev-101")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert delete_auth
+    }
+}
+
+test "a non-json 200 is an Api error that describes the body" {
+    provide { http.Client.Stub(stub_replying("<html>portal</html>")) } {
+        let api = try {
+            get_calendar_events("at-token", "1", "2026-10-01", "2026-11-01", "UTC")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert api.contains("an HTML page")
+        assert !api.contains("portal")
+        let create_api = try {
+            create_calendar_event("at-token", "1", "Dentist", "2026-10-20T15:00:00", "2026-10-20T16:00:00")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert create_api.contains("non-JSON")
+        assert !create_api.contains("portal")
+    }
+}
+
+test "a document without a data member is an Api error" {
+    provide { http.Client.Stub(stub_replying("{}")) } {
+        let api = try {
+            get_calendar_events("at-token", "1", "2026-10-01", "2026-11-01", "UTC")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("no data member")
+        let sources_api = try {
+            get_source_calendars("at-token", "1")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert sources_api.contains("no data member")
+    }
+}
+
+test "an id that is not a plain segment is refused before any request" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let api = try {
+            get_calendar_events("at-token", "../frames/9", "2026-10-01", "2026-11-01", "UTC")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("refusing")
+        let rm_api = try {
+            delete_calendar_event("at-token", "1", "../../frames/other/calendar_events/9")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert rm_api.contains("refusing")
+        let upd_api = try {
+            update_calendar_event("at-token", "1", "../calendar_events/9", EventEdit { summary: .Some("x") })?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert upd_api.contains("refusing")
+        assert http.ClientStubCtrl.request_count() == 0
+    }
+}
+
+test "a create echo without an id falls back to the caller's id, rewards-style" {
+    provide { http.Client.Stub(stub_replying("{\"data\": {\"attributes\": {\"summary\": \"Dentist\"}}}")) } {
+        let row = create_calendar_event("at-token", "1", "Dentist", "2026-10-20T15:00:00", "2026-10-20T16:00:00")?
+        assert row.id == ""
+        assert row.summary == ""
+    }
+}
