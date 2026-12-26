@@ -184,6 +184,8 @@ jobs:
         run: |
           ASSETS=()
           for f in dist/skylight-cli-*; do [ -f "$f" ] && ASSETS+=("$f"); done
+          # retry-safe: the release may already exist from an earlier attempt
           gh release create "${{ github.ref_name }}" "${ASSETS[@]}" dist/SHA256SUMS.txt \
             --title "skylight-cli ${{ github.ref_name }}" \
-            --notes "Pre-alpha build of an experimental client, compiled with Blood 0.0.23. Its TLS stack is unaudited — personal use only. Assets: linux-x64 (x86-64-v3 / AVX2-class CPU), macos-arm64 (macOS 15+), windows-x64 (experimental, unsigned — expect SmartScreen)."
+            --notes "Pre-alpha build of an experimental client, compiled with Blood 0.0.23. Its TLS stack is unaudited — personal use only. Assets: linux-x64 (x86-64-v3 / AVX2-class CPU), macos-arm64 (macOS 15+), windows-x64 (experimental, unsigned — expect SmartScreen)." \
+          || gh release upload "${{ github.ref_name }}" "${ASSETS[@]}" dist/SHA256SUMS.txt --clobber
