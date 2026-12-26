@@ -55,8 +55,22 @@ pub fn state_dir() -> str needs { std.sys.Env } {
     std.path.join(std.path.join(home, ".local/state"), "skylight-cli")
 }
 
+/// The token store path: `SKYLIGHT_TOKENS_FILE` wins when set (so a
+/// deployment can point the store at a synced or shared location), else
+/// `tokens.json` in the XDG state dir.
+pub fn token_path(env_value: Option<str>, move fallback: str) -> str {
+    match env_value {
+        .Some(p) => if p.len() > 0 {
+            p.clone()
+        } else {
+            fallback
+        }
+        .None => fallback,
+    }
+}
+
 pub fn default_path() -> str needs { std.sys.Env } {
-    std.path.join(state_dir(), "tokens.json")
+    token_path(std.sys.Env.var("SKYLIGHT_TOKENS_FILE"), std.path.join(state_dir(), "tokens.json"))
 }
 
 /// Load persisted tokens. A missing, malformed, or undecodable file is

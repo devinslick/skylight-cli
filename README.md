@@ -15,7 +15,7 @@ new language.
 
 ## Status
 
-v0.3.1 — command surface at parity with the Python client across the
+v0.3.2 — command surface at parity with the Python client across the
 non-media domains: calendar (events CRUD for a date range, source
 calendars, family members), lists and list items, chores (create, edit,
 complete/uncomplete, delete), rewards and star points (balances, adjust,
@@ -60,7 +60,9 @@ every command prints a one-line usage hint when its arguments are
 missing or malformed. The frame id is the number `frames` prints.
 
 Tokens live in `$XDG_STATE_HOME` (or `~/.local/state`)`/skylight-cli/tokens.json`,
-created with user-only permissions; `status` never prints them.
+created with user-only permissions; `status` never prints them. Set
+`SKYLIGHT_TOKENS_FILE` to keep the store somewhere else — a Syncthing-shared
+path, for example, so several machines share one rotating token chain.
 
 ## Building
 

@@ -41,3 +41,9 @@ test "default path lands in the state dir under skylight-cli" {
         assert path.ends_with("tokens.json")
     }
 }
+
+test "token_path prefers SKYLIGHT_TOKENS_FILE and falls back" {
+    std.test.assert_eq_str("override wins", token_path(.Some("/configs/shared/skylight/tokens.json"), "/fallback/tokens.json"), "/configs/shared/skylight/tokens.json")
+    std.test.assert_eq_str("empty falls back", token_path(.Some(""), "/fallback/tokens.json"), "/fallback/tokens.json")
+    std.test.assert_eq_str("none falls back", token_path(.None, "/fallback/tokens.json"), "/fallback/tokens.json")
+}
