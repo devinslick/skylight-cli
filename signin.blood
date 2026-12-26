@@ -236,10 +236,10 @@ pub fn code_from(location: str, redirect_uri: str) -> Option<str> {
     .None
 }
 
-/// application/x-www-form-urlencoded bytes for one string: keep
-/// alphanumerics and `-._~`, percent-encode every other byte. Built as
-/// bytes so no UTF-8 boundary question can arise.
-fn form_encode(s: str) -> str {
+/// application/x-www-form-urlencoded / query-parameter encoding for one
+/// string: keep alphanumerics and `-._~`, percent-encode every other byte.
+/// Built as bytes so no UTF-8 boundary question can arise.
+pub fn form_encode(s: str) -> str {
     let raw = std.bytes.of_str(s)
     let mut_out = std.bytes.Bytes.new()
     for i in 0..raw.len() {

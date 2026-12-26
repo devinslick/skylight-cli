@@ -1,0 +1,150 @@
+namespace skylight_cli.api
+
+/// Shared authenticated-API layer for the read/write commands: pinned
+/// endpoints, Bearer auth, 401 mapped to `Auth` (the caller refreshes and
+/// retries), non-2xx mapped to `Api`, transport mapped to `Network`.
+pub const API_BASE: str = "https://app.ourskylight.com"
+
+pub enum ApiError {
+    Auth { detail: str }
+    Api { detail: str }
+    Network { detail: str }
+}
+
+/// One query parameter (`name=value`, both percent-encoded).
+pub struct Pair {
+    pub name: str
+    pub value: str
+}
+
+fn add_str_header(move req: http.ClientRequest, name: str, value: str) -> http.ClientRequest fails { ApiError } {
+    try {
+        req.with_header(name, value)?
+    } catch {
+        _ => fail ApiError.Network { detail: "a constant request header was rejected" },
+    }
+}
+
+fn pinned(move url: str) fails { ApiError } {
+    if !skylight_cli.origin_pin.is_allowed_signin_target(url) {
+        fail ApiError.Api { detail: "the endpoint is not the pinned host" }
+    }
+}
+
+fn full_url(move path: str, params: Vec<Pair>) -> str fails { ApiError } {
+    let out = std.bytes.Bytes.new()
+    out.push_str(API_BASE)
+    out.push_str(path)
+    if params.len() > 0 {
+        out.push_byte(63)
+        let mut_first = true
+        for i in 0..params.len() {
+            let p = (params.get_cloned(i) ?? Pair { name: "", value: "" })
+            if !mut_first {
+                out.push_str("&")
+            }
+            out.push_str(skylight_cli.signin.form_encode(p.name))
+            out.push_byte(61)
+            out.push_str(skylight_cli.signin.form_encode(p.value))
+            mut_first = false
+        }
+    }
+    let url = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    pinned(url.clone())?
+    url
+}
+
+fn execute(move req: http.ClientRequest, what: str) -> http.ClientResponse needs { http.Client } fails { ApiError } {
+    let with_ua = add_str_header(req, "User-Agent", "skylight-cli/${skylight_cli.VERSION}")?
+    let resp = try {
+        http.Client.execute(with_ua)?
+    } catch {
+        e => fail ApiError.Network { detail: "${what} failed: ${std.text.show(e)}" },
+    }
+    if resp.status == 401u16 {
+        fail ApiError.Auth { detail: "the access token was rejected (401) — refresh the tokens" }
+    }
+    resp
+}
+
+fn body_or_hint(resp: http.ClientResponse, what: str) -> str fails { ApiError } {
+    let text = try {
+        resp.text()?
+    } catch {
+        _ => fail ApiError.Network { detail: "${what}: reading the response body failed" },
+    }
+    if text.len() == 0 {
+        return ""
+    }
+    text
+}
+
+/// GET an API path (with optional query params) using the Bearer token;
+/// returns the raw response text for the caller to decode.
+pub fn get_json(move path: str, params: Vec<Pair>, move token: str, what: str) -> str needs { http.Client } fails { ApiError } {
+    let url = full_url(path, params)?
+    let req = add_str_header(http.ClientRequest.get(url), "Authorization", "Bearer ${token}")?
+    let with_accept = add_str_header(req, "Accept", "application/json")?
+    let resp = execute(with_accept, what)?
+    if resp.status != 200u16 {
+        let text = body_or_hint(resp, what)?
+        fail ApiError.Api { detail: "${what} failed with HTTP ${resp.status}: ${skylight_cli.signin.body_hint(text)}" }
+    }
+    body_or_hint(resp, what)?
+}
+
+/// One JSON write operation: the grouped shape keeps the four strings from
+/// being transposable at call sites.
+pub struct JsonWrite {
+    pub path: str
+    pub token: str
+    pub body: str
+    pub what: str
+}
+
+/// POST a JSON document; returns the raw response text ("" for 204).
+pub fn post_json(move w: JsonWrite) -> str needs { http.Client } fails { ApiError } {
+    let url = full_url(w.path, [])?
+    let base = http.ClientRequest.post(url).with_bytes_body(std.bytes.of_str(w.body))
+    let req = add_str_header(base, "Authorization", "Bearer ${w.token}")?
+    let with_ct = add_str_header(req, "Content-Type", "application/json")?
+    let with_accept = add_str_header(with_ct, "Accept", "application/json")?
+    let resp = execute(with_accept, w.what)?
+    if resp.status >= 200u16 && resp.status <= 299u16 {
+        return body_or_hint(resp, w.what)?
+    }
+    let text = body_or_hint(resp, w.what)?
+    fail ApiError.Api { detail: "${w.what} failed with HTTP ${resp.status}: ${skylight_cli.signin.body_hint(text)}" }
+}
+
+/// PATCH a JSON document; returns the raw response text ("" for 204).
+pub fn patch_json(move w: JsonWrite) -> str needs { http.Client } fails { ApiError } {
+    let url = full_url(w.path, [])?
+    let base = http.ClientRequest.patch(url).with_bytes_body(std.bytes.of_str(w.body))
+    let req = add_str_header(base, "Authorization", "Bearer ${w.token}")?
+    let with_ct = add_str_header(req, "Content-Type", "application/json")?
+    let with_accept = add_str_header(with_ct, "Accept", "application/json")?
+    let resp = execute(with_accept, w.what)?
+    if resp.status >= 200u16 && resp.status <= 299u16 {
+        return body_or_hint(resp, w.what)?
+    }
+    let text = body_or_hint(resp, w.what)?
+    fail ApiError.Api { detail: "${w.what} failed with HTTP ${resp.status}: ${skylight_cli.signin.body_hint(text)}" }
+}
+
+/// DELETE an API path; returns the raw response text ("" for 204).
+pub fn delete_json(move path: str, move token: str, what: str) -> str needs { http.Client } fails { ApiError } {
+    let url = full_url(path, [])?
+    let req = add_str_header(http.ClientRequest.delete(url), "Authorization", "Bearer ${token}")?
+    let with_accept = add_str_header(req, "Accept", "application/json")?
+    let resp = execute(with_accept, what)?
+    if resp.status >= 200u16 && resp.status <= 299u16 {
+        return body_or_hint(resp, what)?
+    }
+    let text = body_or_hint(resp, what)?
+    fail ApiError.Api { detail: "${what} failed with HTTP ${resp.status}: ${skylight_cli.signin.body_hint(text)}" }
+}
