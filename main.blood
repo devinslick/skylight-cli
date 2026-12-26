@@ -1,7 +1,11 @@
 namespace skylight_cli
 
+/// The release version — single source for the usage banner, the version
+/// command, and the User-Agent headers.
+pub const VERSION: str = "0.2.1"
+
 pub fn usage() -> str {
-    "skylight-cli 0.2.0 — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + emailed code; --email <address> and --password-stdin skip the prompts)\n  status   show whether tokens are stored (never prints them)\n  frames   list the frames on the account (refreshes an expired token automatically)\n  version  print the version\n\ncalendar, lists, chores, rewards: coming up.\n"
+    "skylight-cli ${VERSION} — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + emailed code; --email <address> and --password-stdin skip the prompts)\n  status   show whether tokens are stored (never prints them)\n  frames   list the frames on the account (refreshes an expired token automatically)\n  version  print the version\n\ncalendar, lists, chores, rewards: coming up.\n"
 }
 
 pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.os.Errno, skylight_cli.signin.SignInError, skylight_cli.frames.ApiError, std.Malformed, std.NotFound } {
@@ -12,7 +16,7 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.I
     }
     let cmd = (args.get_cloned(0) ?? "")
     if cmd == "version" {
-        std.sys.Stdio.write_out("skylight-cli 0.2.0\n")?
+        std.sys.Stdio.write_out("skylight-cli ${VERSION}\n")?
         return
     }
     if cmd == "login" {
@@ -114,5 +118,5 @@ test "usage names the login command" {
 }
 
 test "version is declared in the usage banner" {
-    assert usage().contains("0.2.0")
+    assert usage().contains(VERSION)
 }

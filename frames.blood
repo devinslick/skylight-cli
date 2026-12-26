@@ -61,7 +61,7 @@ pub fn fetch_frames(move access_token: str) -> Vec<FrameRow> needs { http.Client
         fail ApiError.Api { detail: "the frames endpoint is not the pinned host" }
     }
     let req = add_str_header(http.ClientRequest.get(FRAMES_URL), "Authorization", "Bearer ${access_token}")?
-    let with_ua = add_str_header(req, "User-Agent", "skylight-cli/0.2.0")?
+    let with_ua = add_str_header(req, "User-Agent", "skylight-cli/${skylight_cli.VERSION}")?
     let with_accept = add_str_header(with_ua, "Accept", "application/json")?
     let resp = try {
         http.Client.execute(with_accept)?

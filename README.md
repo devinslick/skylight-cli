@@ -14,7 +14,7 @@ new language.
 
 ## Status
 
-v0.2.0 — functional for sign-in and reads: `login` (origin-pinned
+v0.2.1 — functional for sign-in and reads: `login` (origin-pinned
 password sign-in, email verification two-step, PKCE token exchange,
 tokens persisted to the XDG state dir), `status`, and `frames`
 (authenticated, with an automatic refresh cascade when the access

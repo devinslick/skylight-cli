@@ -356,7 +356,7 @@ fn follow(move hop0: Hop, move cookies0: CookieState, redirect_uri: str, hosts: 
         } else {
             http.ClientRequest.get(st.hop.url)
         }
-        let req = add_str_header(base, "User-Agent", "skylight-cli/0.2.0")?
+        let req = add_str_header(base, "User-Agent", "skylight-cli/${skylight_cli.VERSION}")?
         let with_cookies = if st.cookies.raw.len() > 0 {
             add_str_header(req, "Cookie", st.cookies.raw.clone())?
         } else {
