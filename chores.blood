@@ -194,7 +194,7 @@ fn guard_id(move id: str, what: str) fails { skylight_cli.api.ApiError } {
 }
 
 /// Chores on a frame inside the `[after, before)` date window (both
-/// `YYYY-MM-DD`). `include_late` and `include_up_for_grabs` mirror the web
+/// `YYYY-MM-DD`). `include_late` mirrors the web; `include_up_for_grabs` is refused by the live API version ("must be supported by API version") and is not sent
 /// app, which always asks for them — without them late chores go unflagged
 /// and unclaimed chores are missing from the feed entirely.
 pub fn get_chores(move token: str, move frame_id: str, move after: str, move before: str) -> Vec<ChoreRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
@@ -205,7 +205,6 @@ pub fn get_chores(move token: str, move frame_id: str, move after: str, move bef
     params.push(skylight_cli.api.Pair { name: "after", value: after })
     params.push(skylight_cli.api.Pair { name: "before", value: before })
     params.push(skylight_cli.api.Pair { name: "include_late", value: "true" })
-    params.push(skylight_cli.api.Pair { name: "include_up_for_grabs", value: "true" })
     let text = skylight_cli.api.get_json(path, params, token, what)?
     let doc = try {
         std.json.decode<ChoresDoc>(text)?

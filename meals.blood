@@ -19,6 +19,8 @@ namespace skylight_cli.meals
 pub struct MealSittingRow {
     pub id: str
     pub date: Option<str>
+    /// the live key for what's being served (`attributes.summary`)
+    pub summary: Option<str>
     /// The member slot the sitting belongs to (`meal_category` relationship).
     pub meal_category_id: Option<str>
     /// The picked recipe (`meal_recipe` relationship), `.None` when blocked.
@@ -80,6 +82,7 @@ struct SittingRels {
 @derive(std.Json)
 struct SittingAttrs {
     date: Option<str>
+    summary: Option<str>
 }
 
 @derive(std.Json)
@@ -225,11 +228,12 @@ fn sitting_row(move item: SittingItem) -> Option<MealSittingRow> {
     let .Some(id) = item.id else {
         return .None
     }
-    let attrs = (item.attributes ?? SittingAttrs { date: .None })
+    let attrs = (item.attributes ?? SittingAttrs { date: .None, summary: .None })
     let rels = (item.relationships ?? SittingRels { meal_category: .None, meal_recipe: .None })
     .Some(MealSittingRow {
         id: id
         date: attrs.date
+        summary: attrs.summary
         meal_category_id: to_one_id(rels.meal_category)
         recipe_id: to_one_id(rels.meal_recipe)
     })
@@ -239,6 +243,7 @@ fn fallback_sitting_row() -> MealSittingRow {
     MealSittingRow {
         id: ""
         date: .None
+        summary: .None
         meal_category_id: .None
         recipe_id: .None
     }

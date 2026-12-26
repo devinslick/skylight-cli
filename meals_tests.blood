@@ -35,12 +35,12 @@ test "get_meals parses the feed, splits the included members and always asks for
     provide { http.Client.Stub(route(meals_doc())) } {
         let page = get_meals("at-token", "1", "2026-11-01", "2026-11-30")?
         assert page.sittings.len() == 2
-        let first = (page.sittings.get_cloned(0) ?? MealSittingRow { id: "", date: .None, meal_category_id: .None, recipe_id: .None })
+        let first = (page.sittings.get_cloned(0) ?? MealSittingRow { id: "", date: .None, summary: .None, meal_category_id: .None, recipe_id: .None })
         assert first.id == "88"
         assert (first.date ?? "") == "2026-11-05"
         assert (first.meal_category_id ?? "") == "1"
         assert (first.recipe_id ?? "") == "12"
-        let second = (page.sittings.get_cloned(1) ?? MealSittingRow { id: "", date: .None, meal_category_id: .None, recipe_id: .None })
+        let second = (page.sittings.get_cloned(1) ?? MealSittingRow { id: "", date: .None, summary: .None, meal_category_id: .None, recipe_id: .None })
         assert second.id == "89"
         assert (second.meal_category_id ?? "") == "2"
         assert second.recipe_id is .None

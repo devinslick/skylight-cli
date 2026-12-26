@@ -464,7 +464,33 @@ fn rel_category_id(move rels: RewardRels) -> Option<str> {
     .None
 }
 
+/// One bare row of the live `reward_points` array (numeric category id).
+@derive(std.Json)
+pub struct BarePointsRow {
+    pub category_id: Option<i64>
+    pub current_point_balance: Option<i64>
+}
+
 fn parse_points(text: str, what: str) -> Vec<PointsRow> fails { skylight_cli.api.ApiError } {
+    // the live endpoint returns a BARE array of flat rows with numeric
+    // category ids; older shapes (a {"data": [...]} object doc) stay supported
+    let bare = try {
+        std.json.decode<Vec<BarePointsRow>>(text)?
+    } catch {
+        std.json.Bad { .. } => [],
+    }
+    if bare.len() > 0 {
+        let out: Vec<PointsRow> = []
+        for i in 0..bare.len() {
+            let b = (bare.get_cloned(i) ?? BarePointsRow { category_id: .None, current_point_balance: .None })
+            let cid = match b.category_id {
+                .Some(n) => std.text.show(n)
+                .None => "",
+            }
+            out.push(PointsRow { category_id: cid, points: b.current_point_balance })
+        }
+        return out
+    }
     let doc = try {
         std.json.decode<PointsDoc>(text)?
     } catch {

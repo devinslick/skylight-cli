@@ -45,7 +45,7 @@ test "get_chores parses the feed into rows and always asks for late and up-for-g
         assert sent[0u64].url.contains("after=2026-10-01")
         assert sent[0u64].url.contains("before=2026-10-08")
         assert sent[0u64].url.contains("include_late=true")
-        assert sent[0u64].url.contains("include_up_for_grabs=true")
+        assert !sent[0u64].url.contains("include_up_for_grabs")
         assert sent[0u64].headers.get("Authorization") == .Some("Bearer at-token")
     }
 }

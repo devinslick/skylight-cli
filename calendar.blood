@@ -54,8 +54,12 @@ pub struct EventRow {
 pub struct SourceCalendarRow {
     pub id: str
     pub name: Option<str>
+    /// the live key for the display name (`attributes.label`)
+    pub label: Option<str>
     pub color: Option<str>
     pub provider: Option<str>
+    /// the live key for the provider (`attributes.kind`: gmail, ...)
+    pub kind: Option<str>
     pub calendar_account_id: Option<str>
     pub calendar_id: Option<str>
 }
@@ -64,6 +68,8 @@ pub struct SourceCalendarRow {
 pub struct CategoryRow {
     pub id: str
     pub name: Option<str>
+    /// the live key for the display name (`attributes.label`)
+    pub label: Option<str>
     pub color: Option<str>
 }
 
@@ -138,8 +144,10 @@ struct OneEventDoc {
 @derive(std.Json)
 struct SourceCalendarAttrs {
     name: Option<str>
+    label: Option<str>
     color: Option<str>
     provider: Option<str>
+    kind: Option<str>
     calendar_account_id: Option<str>
     calendar_id: Option<str>
 }
@@ -158,6 +166,7 @@ struct SourceCalendarsDoc {
 @derive(std.Json)
 struct CategoryAttrs {
     name: Option<str>
+    label: Option<str>
     color: Option<str>
 }
 
@@ -311,16 +320,20 @@ fn parse_source_calendars(text: str, what: str) -> Vec<SourceCalendarRow> fails 
         }
         let attrs = (item.attributes ?? SourceCalendarAttrs {
             name: .None
+            label: .None
             color: .None
             provider: .None
+            kind: .None
             calendar_account_id: .None
             calendar_id: .None
         })
         out.push(SourceCalendarRow {
             id: id
             name: attrs.name
+            label: attrs.label
             color: attrs.color
             provider: attrs.provider
+            kind: attrs.kind
             calendar_account_id: attrs.calendar_account_id
             calendar_id: attrs.calendar_id
         })
@@ -344,10 +357,11 @@ fn parse_categories(text: str, what: str) -> Vec<CategoryRow> fails { skylight_c
         let .Some(id) = item.id else {
             continue
         }
-        let attrs = (item.attributes ?? CategoryAttrs { name: .None, color: .None })
+        let attrs = (item.attributes ?? CategoryAttrs { name: .None, label: .None, color: .None })
         out.push(CategoryRow {
             id: id
             name: attrs.name
+            label: attrs.label
             color: attrs.color
         })
     }

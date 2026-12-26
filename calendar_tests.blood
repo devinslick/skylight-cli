@@ -158,13 +158,13 @@ test "get_source_calendars parses the connected calendars" {
     provide { http.Client.Stub(stub_replying(source_calendars_doc())) } {
         let rows = get_source_calendars("at-token", "1")?
         assert rows.len() == 2
-        let first = (rows.get_cloned(0) ?? SourceCalendarRow { id: "", name: .None, color: .None, provider: .None, calendar_account_id: .None, calendar_id: .None })
+        let first = (rows.get_cloned(0) ?? SourceCalendarRow { id: "", name: .None, label: .None, color: .None, provider: .None, kind: .None, calendar_account_id: .None, calendar_id: .None })
         assert first.id == "sc1"
         assert (first.name ?? "") == "Family Google"
         assert (first.provider ?? "") == "google"
         assert (first.calendar_account_id ?? "") == "ca1"
         assert (first.calendar_id ?? "") == "cal-9"
-        let second = (rows.get_cloned(1) ?? SourceCalendarRow { id: "", name: .None, color: .None, provider: .None, calendar_account_id: .None, calendar_id: .None })
+        let second = (rows.get_cloned(1) ?? SourceCalendarRow { id: "", name: .None, label: .None, color: .None, provider: .None, kind: .None, calendar_account_id: .None, calendar_id: .None })
         assert second.id == "sc2"
         assert (second.name ?? "") == "School (iCloud)"
         assert second.provider is .None
@@ -178,7 +178,7 @@ test "get_categories parses members and drops include_profiles when false" {
     provide { http.Client.Stub(stub_replying(categories_doc())) } {
         let rows = get_categories("at-token", "1")?
         assert rows.len() == 2
-        let first = (rows.get_cloned(0) ?? CategoryRow { id: "", name: .None, color: .None })
+        let first = (rows.get_cloned(0) ?? CategoryRow { id: "", name: .None, label: .None, color: .None })
         assert first.id == "77"
         assert (first.name ?? "") == "Ada"
         assert (first.color ?? "") == "#F5C26B"

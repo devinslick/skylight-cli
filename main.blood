@@ -2668,17 +2668,17 @@ fn render_event_one(r: skylight_cli.calendar.EventRow) needs { std.sys.Stdio } f
 fn render_source_calendars(rows: Vec<skylight_cli.calendar.SourceCalendarRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
     for i in 0..rows.len() {
         let r = (rows.get_cloned(i) ?? skylight_cli.calendar.SourceCalendarRow {
-            id: "", name: .None, color: .None, provider: .None,
-            calendar_account_id: .None, calendar_id: .None,
+            id: "", name: .None, label: .None, color: .None, provider: .None,
+            kind: .None, calendar_account_id: .None, calendar_id: .None,
         })
-        say("${r.id}  ${r.name ?? "?"}  [${r.provider ?? "?"}]")?
+        say("${r.id}  ${r.label ?? (r.name ?? "?")}  [${r.kind ?? (r.provider ?? "?")}]")?
     }
 }
 
 fn render_categories(rows: Vec<skylight_cli.calendar.CategoryRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
     for i in 0..rows.len() {
-        let r = (rows.get_cloned(i) ?? skylight_cli.calendar.CategoryRow { id: "", name: .None, color: .None })
-        say("${r.id}  ${r.name ?? "?"}")?
+        let r = (rows.get_cloned(i) ?? skylight_cli.calendar.CategoryRow { id: "", name: .None, label: .None, color: .None })
+        say("${r.id}  ${r.label ?? (r.name ?? "?")}")?
     }
 }
 
@@ -3004,9 +3004,9 @@ fn cmd_calendar(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, 
 fn render_meals_page(page: skylight_cli.meals.MealsPage) needs { std.sys.Stdio } fails { std.sys.IoError } {
     say("sittings:")?
     for i in 0..page.sittings.len() {
-        let r = (page.sittings.get_cloned(i) ?? skylight_cli.meals.MealSittingRow { id: "", date: .None, meal_category_id: .None, recipe_id: .None })
-        let date = (r.date ?? "?")
-        say("  ${r.id}  ${date}")?
+        let r = (page.sittings.get_cloned(i) ?? skylight_cli.meals.MealSittingRow { id: "", date: .None, summary: .None, meal_category_id: .None, recipe_id: .None })
+        let what = (r.summary ?? (r.date ?? "?"))
+        say("  ${r.id}  ${what}")?
     }
     say("categories:")?
     for i in 0..page.categories.len() {
