@@ -774,7 +774,14 @@ pub fn refresh_tokens(move refresh_token: str, move device_fingerprint: str) -> 
         } catch {
             _ => fail SignInError.Network { detail: "token refresh: reading the failure body failed" },
         }
-        fail SignInError.Auth { detail: "token refresh failed with HTTP ${resp.status}: ${body_hint(text)}" }
+        let parsed = try {
+            std.json.decode<OAuthErrBody>(text)?
+        } catch {
+            std.json.Bad { .. } => fail SignInError.Auth { detail: "token refresh failed with HTTP ${resp.status}: ${body_hint(text)}" },
+        }
+        let err_name = (parsed.error ?? "non-OAuth error")
+        let err_desc = (parsed.error_description ?? "")
+        fail SignInError.Auth { detail: "token refresh failed with HTTP ${resp.status}: ${err_name}: ${err_desc}" }
     }
     let text = try {
         resp.text()?
