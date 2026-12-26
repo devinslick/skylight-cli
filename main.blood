@@ -29,6 +29,22 @@ pub fn command_usage(move name: str) -> str {
         "reward-unredeem" => "usage: skylight-cli reward-unredeem <frame-id> <reward-id>"
         "taskbox" => "usage: skylight-cli taskbox <frame-id>"
         "taskbox-add" => "usage: skylight-cli taskbox-add <frame-id> <summary> [--emoji e] [--routine] [--points N]"
+        "calendar" => "usage: skylight-cli calendar events <fid> --from D --to D [--tz TZ] | calendar add <fid> \"Title\" --start TS --end TS | calendar edit <fid> <event-id> | calendar rm <fid> <event-id> | calendar sources <fid> | calendar members <fid>"
+        "calendar-events" => "usage: skylight-cli calendar events <frame-id> --from D --to D [--tz TZ]"
+        "calendar-add" => "usage: skylight-cli calendar add <frame-id> \"Title\" --start TS --end TS [--all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]"
+        "calendar-edit" => "usage: skylight-cli calendar edit <frame-id> <event-id> [--summary S] [--start TS] [--end TS] [--all-day | --no-all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]"
+        "calendar-rm" => "usage: skylight-cli calendar rm <frame-id> <event-id>"
+        "calendar-sources" => "usage: skylight-cli calendar sources <frame-id>"
+        "calendar-members" => "usage: skylight-cli calendar members <frame-id> [--no-profiles]"
+        "meals" => "usage: skylight-cli meals <frame-id> <from> <to>"
+        "meal-categories" => "usage: skylight-cli meal-categories <frame-id>"
+        "meal-sitting" => "usage: skylight-cli meal-sitting <frame-id> <date> <category-id> [--recipe id]"
+        "recipes" => "usage: skylight-cli recipes <frame-id>"
+        "recipe" => "usage: skylight-cli recipe <frame-id> <recipe-id>"
+        "recipe-create" => "usage: skylight-cli recipe-create <frame-id> \"Summary\" [--description D] [--category id]"
+        "recipe-update" => "usage: skylight-cli recipe-update <frame-id> <recipe-id> [--summary S] [--description D] [--category id]"
+        "recipe-delete" => "usage: skylight-cli recipe-delete <frame-id> <recipe-id>"
+        "recipe-to-list" => "usage: skylight-cli recipe-to-list <frame-id> <recipe-id>"
         "devices" => "usage: skylight-cli devices <frame-id>"
         "device" => "usage: skylight-cli device <frame-id> <device-id> [--brightness N] [--slideshow-speed N] [--sleep on|off]"
         "sleep" => "usage: skylight-cli sleep <frame-id> <device-id> on|off"
@@ -1111,6 +1127,11 @@ fn cmd_chores_add(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs
         .None
     }
     let categories = flag_values(args, "--category")
+    if categories.len() == 0 {
+        say("chores-add needs at least one --category id (Skylight fans the chore out per family member)")?
+        say(u)?
+        return
+    }
     let description = optional_str(args, "--description")
     let routine = has_flag(args, "--routine")
     let grabs = has_flag(args, "--up-for-grabs")
@@ -1575,6 +1596,12 @@ fn cmd_reward_add(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs
     let fid = arg_at(args, 1)
     let name = arg_at(args, 2)
     if fid.len() == 0 || name.len() == 0 || any_missing(args, ["--points"]) {
+        say(u)?
+        return
+    }
+    let categories = flag_values(args, "--category")
+    if categories.len() == 0 {
+        say("reward-add needs at least one --category id (Skylight fans the reward out per family member)")?
         say(u)?
         return
     }
@@ -2697,7 +2724,7 @@ fn cmd_calendar(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, 
         let to = (optional_str(args, "--to") ?? "")
         let tz = (optional_str(args, "--tz") ?? "UTC")
         if from.len() == 0 || to.len() == 0 {
-            say(command_usage("calendar events"))?
+            say(command_usage("calendar"))?
             return
         }
         let rows = try {
@@ -2831,7 +2858,7 @@ fn cmd_calendar(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, 
         let starts = optional_str(args, "--start")
         let ends = optional_str(args, "--end")
         if summary.len() == 0 || starts is .None || ends is .None {
-            say(command_usage("calendar add"))?
+            say(command_usage("calendar"))?
             return
         }
         let all_day = has_flag(args, "--all-day")
@@ -2885,7 +2912,7 @@ fn cmd_calendar(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, 
     if sub == "edit" {
         let eid = arg_at(args, 3)
         if eid.len() == 0 {
-            say(command_usage("calendar edit"))?
+            say(command_usage("calendar"))?
             return
         }
         let edit = skylight_cli.calendar.EventEdit {
@@ -2956,7 +2983,7 @@ fn cmd_calendar(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, 
     if sub == "rm" {
         let eid = arg_at(args, 3)
         if eid.len() == 0 {
-            say(command_usage("calendar rm"))?
+            say(command_usage("calendar"))?
             return
         }
         let _deleted = try {
