@@ -2,10 +2,47 @@ namespace skylight_cli
 
 /// The release version — single source for the usage banner, the version
 /// command, and the User-Agent headers.
-pub const VERSION: str = "0.2.1"
+pub const VERSION: str = "0.3.0"
 
 pub fn usage() -> str {
-    "skylight-cli ${VERSION} — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + emailed code; --email <address> and --password-stdin skip the prompts)\n  status   show whether tokens are stored (never prints them)\n  frames   list the frames on the account (refreshes an expired token automatically)\n  version  print the version\n\ncalendar, lists, chores, rewards: coming up.\n"
+    "skylight-cli ${VERSION} — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + emailed code; --email <address> and --password-stdin skip the prompts)\n  status   show whether tokens are stored (never prints them)\n  frames   list the frames on the account (refreshes an expired token automatically)\n  version  print the version\n\nlists — shopping and to-do lists:\n  lists <fid>                                  the lists on a frame (id label kind color)\n  lists <fid> items <lid>                      one list's items (id done label)\n  lists <fid> items <lid> add --label L        append an item\n  lists <fid> items <lid> edit <item-id> --label L --completed true|false\n  lists <fid> items <lid> rm <item-id>         remove an item\n  lists <fid> new --label L --kind K --color C\n  lists <fid> edit <lid> --label L --kind K --color C\n  lists <fid> rm <lid>\n\nchores:\n  chores <fid> <after> <before>                the chores between two dates (YYYY-MM-DD)\n  chores-add <fid> <summary> [--start D | --undated] [--category id]... [--description s] [--routine] [--up-for-grabs] [--recurring-until D] [--renewal-unit u] [--renewal-interval n]\n  chores-edit <fid> <cid> [--summary s] [--start D] [--description s] [--routine true|false] [--up-for-grabs true|false]\n  chores-done <fid> <cid> --on D [--instance-date D] [--instance-time HH:MM] [--category-id id]\n  chores-undone <fid> <cid> [--instance-date D] [--instance-time HH:MM]\n  chores-rm <fid> <cid>\n\nrewards and stars:\n  points <fid>                                 star balance per family member\n  stars give <fid> <n> --member <category-id>  give stars to one member\n  stars take <fid> <n> --member <category-id>  take stars away (sends a negative delta)\n  rewards <fid>                                the rewards on a frame\n  reward-add <fid> <name> --points N [--description s] [--emoji e] [--category id]... [--respawn]\n  reward-edit <fid> <rid> [--name s] [--points N] [--description s] [--emoji e] [--respawn true|false] [--category id]...\n  reward-delete <fid> <rid>\n  reward-redeem <fid> <rid> [--category id]\n  reward-unredeem <fid> <rid>\n  taskbox <fid>                                the frame's task box\n  taskbox-add <fid> <summary> [--emoji e] [--routine] [--points N]\n\ndevices:\n  devices <fid>                                the devices on a frame\n  device <fid> <did> [--brightness N] [--slideshow-speed N] [--sleep on|off]\n  sleep <fid> <did> on|off                     sleep or wake a screen now\n  alarms <fid> <did>                           the alarms on a Buddy device\n  alarm <fid> <did> <aid> [--enabled true|false] [--time HH:MM] [--label s] [--volume N] [--rrule s]...\n  albums <fid>                                 photo albums (raw JSON document)\n  messages <fid> [--page-token t]              the photo/message feed (raw JSON document)\n  message <fid> <mid>                          one upload's attributes (raw JSON document)\n  message-delete <fid> <mid>                   delete one upload\n  avatars                                      account avatar options (raw JSON document)\n  colors                                       account colour palette (raw JSON document)\ncalendar:\n  calendar events <fid> --from D --to D [--tz TZ]  events in a window\n  calendar add <fid> \"Title\" --start TS --end TS [--all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]\n  calendar edit <fid> <event-id> [--summary S] [--start TS] [--end TS] [--all-day | --no-all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]\n  calendar rm <fid> <event-id>                 delete an event\n  calendar sources <fid>                       connected calendars\n  calendar members <fid> [--no-profiles]       family members (assignment targets)\n\nmeals and recipes:\n  meals <fid> <from> <to>                      sittings, slots and recipes in a window\n  meal-categories <fid>                        the meal slots\n  meal-sitting <fid> <date> <category-id> [--recipe id]\n  recipes <fid>                                the recipes on a frame\n  recipe <fid> <recipe-id>                     one recipe\n  recipe-create <fid> \"Summary\" [--description D] [--category id]\n  recipe-update <fid> <recipe-id> [--summary S] [--description D] [--category id]\n  recipe-delete <fid> <recipe-id>\n  recipe-to-list <fid> <recipe-id>             add a recipe's ingredients to the grocery list\n"
+}
+
+/// The one-line synopsis for a command word; the per-command usage hint
+/// printed when arguments are missing or malformed.
+pub fn command_usage(move name: str) -> str {
+    let u = match name {
+        "lists" => "usage: skylight-cli lists <fid> | lists <fid> items <lid> | lists <fid> items <lid> add --label L | lists <fid> items <lid> edit <item-id> --label L --completed true|false | lists <fid> items <lid> rm <item-id> | lists <fid> new --label L --kind K --color C | lists <fid> edit <lid> --label L --kind K --color C | lists <fid> rm <lid>"
+        "chores" => "usage: skylight-cli chores <frame-id> <after> <before>   (dates as YYYY-MM-DD)"
+        "chores-add" => "usage: skylight-cli chores-add <frame-id> <summary> [--start D | --undated] [--category id]... [--description s] [--routine] [--up-for-grabs] [--recurring-until D] [--renewal-unit u] [--renewal-interval n]"
+        "chores-edit" => "usage: skylight-cli chores-edit <frame-id> <chore-id> [--summary s] [--start D] [--description s] [--routine true|false] [--up-for-grabs true|false]"
+        "chores-done" => "usage: skylight-cli chores-done <frame-id> <chore-id> --on D [--instance-date D] [--instance-time HH:MM] [--category-id id]"
+        "chores-undone" => "usage: skylight-cli chores-undone <frame-id> <chore-id> [--instance-date D] [--instance-time HH:MM]"
+        "chores-rm" => "usage: skylight-cli chores-rm <frame-id> <chore-id>"
+        "points" => "usage: skylight-cli points <frame-id>"
+        "stars" => "usage: skylight-cli stars give <frame-id> <n> --member <category-id> | skylight-cli stars take <frame-id> <n> --member <category-id>"
+        "rewards" => "usage: skylight-cli rewards <frame-id>"
+        "reward-add" => "usage: skylight-cli reward-add <frame-id> <name> --points N [--description s] [--emoji e] [--category id]... [--respawn]"
+        "reward-edit" => "usage: skylight-cli reward-edit <frame-id> <reward-id> [--name s] [--points N] [--description s] [--emoji e] [--respawn true|false] [--category id]..."
+        "reward-delete" => "usage: skylight-cli reward-delete <frame-id> <reward-id>"
+        "reward-redeem" => "usage: skylight-cli reward-redeem <frame-id> <reward-id> [--category id]"
+        "reward-unredeem" => "usage: skylight-cli reward-unredeem <frame-id> <reward-id>"
+        "taskbox" => "usage: skylight-cli taskbox <frame-id>"
+        "taskbox-add" => "usage: skylight-cli taskbox-add <frame-id> <summary> [--emoji e] [--routine] [--points N]"
+        "devices" => "usage: skylight-cli devices <frame-id>"
+        "device" => "usage: skylight-cli device <frame-id> <device-id> [--brightness N] [--slideshow-speed N] [--sleep on|off]"
+        "sleep" => "usage: skylight-cli sleep <frame-id> <device-id> on|off"
+        "alarms" => "usage: skylight-cli alarms <frame-id> <device-id>"
+        "alarm" => "usage: skylight-cli alarm <frame-id> <device-id> <alarm-id> [--enabled true|false] [--time HH:MM] [--label s] [--volume N] [--rrule s]..."
+        "albums" => "usage: skylight-cli albums <frame-id>"
+        "messages" => "usage: skylight-cli messages <frame-id> [--page-token t]"
+        "message" => "usage: skylight-cli message <frame-id> <message-id>"
+        "message-delete" => "usage: skylight-cli message-delete <frame-id> <message-id>"
+        "avatars" => "usage: skylight-cli avatars"
+        "colors" => "usage: skylight-cli colors"
+        _ => usage(),
+    }
+    u
 }
 
 pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.os.Errno, skylight_cli.signin.SignInError, skylight_cli.frames.ApiError, std.Malformed, std.NotFound } {
@@ -110,7 +147,2436 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.I
         }
         return
     }
+    provide { http.Client.Host } {
+        if cmd == "lists" {
+            cmd_lists(args)?
+            return
+        }
+        if cmd == "chores" {
+            cmd_chores(args)?
+            return
+        }
+        if cmd == "chores-add" {
+            cmd_chores_add(args)?
+            return
+        }
+        if cmd == "chores-edit" {
+            cmd_chores_edit(args)?
+            return
+        }
+        if cmd == "chores-done" {
+            cmd_chores_done(args)?
+            return
+        }
+        if cmd == "chores-undone" {
+            cmd_chores_undone(args)?
+            return
+        }
+        if cmd == "chores-rm" {
+            cmd_chores_rm(args)?
+            return
+        }
+        if cmd == "points" {
+            cmd_points(args)?
+            return
+        }
+        if cmd == "stars" {
+            cmd_stars(args)?
+            return
+        }
+        if cmd == "rewards" {
+            cmd_rewards(args)?
+            return
+        }
+        if cmd == "reward-add" {
+            cmd_reward_add(args)?
+            return
+        }
+        if cmd == "reward-edit" {
+            cmd_reward_edit(args)?
+            return
+        }
+        if cmd == "reward-delete" {
+            cmd_reward_delete(args)?
+            return
+        }
+        if cmd == "reward-redeem" {
+            cmd_reward_redeem(args)?
+            return
+        }
+        if cmd == "reward-unredeem" {
+            cmd_reward_unredeem(args)?
+            return
+        }
+        if cmd == "taskbox" {
+            cmd_taskbox(args)?
+            return
+        }
+        if cmd == "taskbox-add" {
+            cmd_taskbox_add(args)?
+            return
+        }
+        if cmd == "devices" {
+            cmd_devices(args)?
+            return
+        }
+        if cmd == "device" {
+            cmd_device(args)?
+            return
+        }
+        if cmd == "sleep" {
+            cmd_sleep(args)?
+            return
+        }
+        if cmd == "alarms" {
+            cmd_alarms(args)?
+            return
+        }
+        if cmd == "alarm" {
+            cmd_alarm(args)?
+            return
+        }
+        if cmd == "albums" {
+            cmd_albums(args)?
+            return
+        }
+        if cmd == "messages" {
+            cmd_messages(args)?
+            return
+        }
+        if cmd == "message" {
+            cmd_message(args)?
+            return
+        }
+        if cmd == "message-delete" {
+            cmd_message_delete(args)?
+            return
+        }
+        if cmd == "avatars" {
+            cmd_avatars(args)?
+            return
+        }
+        if cmd == "colors" {
+            cmd_colors(args)?
+            return
+        }
+        if cmd == "calendar" {
+            cmd_calendar(args)?
+            return
+        }
+        if cmd == "meals" {
+            cmd_meals(args)?
+            return
+        }
+        if cmd == "meal-categories" {
+            cmd_meal_categories(args)?
+            return
+        }
+        if cmd == "meal-sitting" {
+            cmd_meal_sitting(args)?
+            return
+        }
+        if cmd == "recipes" {
+            cmd_recipes(args)?
+            return
+        }
+        if cmd == "recipe" {
+            cmd_recipe(args)?
+            return
+        }
+        if cmd == "recipe-create" {
+            cmd_recipe_create(args)?
+            return
+        }
+        if cmd == "recipe-update" {
+            cmd_recipe_update(args)?
+            return
+        }
+        if cmd == "recipe-delete" {
+            cmd_recipe_delete(args)?
+            return
+        }
+        if cmd == "recipe-to-list" {
+            cmd_recipe_to_list(args)?
+            return
+        }
+    }
     std.sys.Stdio.write_out(usage())?
+}
+
+// ── small shared helpers ──
+
+/// Print one line to stdout.
+fn say(move line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${line}\n")?
+}
+
+/// Load the stored tokens; when they are absent, tell the user to sign in.
+/// The caller returns on `.None`. (A failed stdout write is swallowed: with
+/// no terminal there is nothing more useful to do than exit quietly.)
+fn stored_tokens() -> Option<skylight_cli.tokens.TokenStore> needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let stored = skylight_cli.tokens.load(skylight_cli.tokens.default_path())
+    match stored {
+        .Some(st) => .Some(st)
+        .None => {
+            try {
+                std.sys.Stdio.write_out("not logged in — run `skylight-cli login` first\n")?
+            } catch {
+                std.sys.IoError { .. } => {},
+            }
+            .None
+        }
+    }
+}
+
+/// The refresh half of the frames cascade: one refresh-token grant, the
+/// rotated pair persisted back to disk, the fresh access token returned.
+fn refreshed_tokens(move refresh_token: str, move device_fingerprint: str, move path: str) -> skylight_cli.tokens.TokenStore needs { std.sys.Fs, http.Client } fails { skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let fresh = skylight_cli.signin.refresh_tokens(refresh_token, device_fingerprint.clone())?
+    let rotated = skylight_cli.tokens.TokenStore.build(fresh.access_token, fresh.refresh_token, device_fingerprint)
+    skylight_cli.tokens.save(path, rotated)?
+    rotated
+}
+
+/// One flag lookup: whether `--name` appeared and the token that follows it.
+struct Flag {
+    pub present: bool
+    pub value: str
+}
+
+fn flag(args: Vec<str>, name: str) -> Flag {
+    for i in 0..args.len() {
+        let a = (args.get_cloned(i) ?? "")
+        if a == name {
+            let v = (args.get_cloned(i + 1) ?? "")
+            return Flag { present: true, value: v }
+        }
+    }
+    Flag { present: false, value: "" }
+}
+
+/// Whether a bare switch flag appeared (`--routine`, `--undated`, …).
+fn has_flag(args: Vec<str>, name: str) -> bool {
+    for i in 0..args.len() {
+        if (args.get_cloned(i) ?? "") == name {
+            return true
+        }
+    }
+    false
+}
+
+/// Every value of a repeatable flag (`--category id --category id …`).
+fn flag_values(args: Vec<str>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..args.len() {
+        let a = (args.get_cloned(i) ?? "")
+        if a == name {
+            let v = (args.get_cloned(i + 1) ?? "")
+            if v.len() > 0 {
+                out.push(v)
+            }
+        }
+    }
+    out
+}
+
+/// True when any of the named flags is absent or carries no value.
+fn any_missing(args: Vec<str>, names: Vec<str>) -> bool {
+    for i in 0..names.len() {
+        let f = flag(args, (names.get_cloned(i) ?? ""))
+        if !(f.present && f.value.len() > 0) {
+            return true
+        }
+    }
+    false
+}
+
+/// The `i`-th positional argument, or "" when absent.
+fn arg_at(args: Vec<str>, i: u64) -> str {
+    (args.get_cloned(i) ?? "")
+}
+
+/// An optional string flag: present with a value → `.Some`, else `.None`.
+fn optional_str(args: Vec<str>, name: str) -> Option<str> {
+    let f = flag(args, name)
+    if f.present && f.value.len() > 0 {
+        return .Some(f.value)
+    }
+    .None
+}
+
+/// Strict `str` -> `i64`; `.None` for anything that is not a whole number.
+fn i64_of(move v: str) -> Option<i64> {
+    try {
+        .Some(std.num.parse_i64(v)?)
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None,
+    }
+}
+
+/// Strict `str` -> `u64`; `.None` for anything that is not a count.
+fn u64_of(move v: str) -> Option<u64> {
+    try {
+        .Some(std.num.parse_u64(v)?)
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None,
+    }
+}
+
+/// Right-pad a cell with spaces to a column width (longer cells pass
+/// through untouched — columns may wobble, data never truncates).
+fn pad_to(s: str, w: u64) -> str {
+    if s.len() >= w {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str(s)
+    loop {
+        if out.len() >= w {
+            break
+        }
+        out.push_byte(32)
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => s.clone(),
+    }
+}
+
+fn opt_str_cell(move o: Option<str>) -> str {
+    match o {
+        .Some(v) => v
+        .None => "-",
+    }
+}
+
+fn opt_i64_cell(o: Option<i64>) -> str {
+    match o {
+        .Some(v) => std.text.show(v)
+        .None => "-",
+    }
+}
+
+fn opt_bool_cell(o: Option<bool>) -> str {
+    match o {
+        .Some(v) => if v {
+            "true"
+        } else {
+            "false"
+        }
+        .None => "-",
+    }
+}
+
+// ── renderers ──
+
+fn render_lists(rows: Vec<skylight_cli.lists.ListRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("id", 12)}  ${pad_to("label", 24)}  ${pad_to("kind", 10)}  color")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.lists.ListRow { id: "", label: "", kind: "", color: "" })
+        say("${pad_to(r.id, 12)}  ${pad_to(r.label, 24)}  ${pad_to(r.kind, 10)}  ${r.color}")?
+    }
+}
+
+fn render_list_one(r: skylight_cli.lists.ListRow) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    say("list ${r.id}: ${r.label} (${r.kind}, ${r.color})")?
+}
+
+fn render_items(rows: Vec<skylight_cli.lists.ItemRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("id", 12)}  ${pad_to("done", 6)}  label")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.lists.ItemRow { id: "", label: "", completed: false })
+        let mark = if r.completed {
+            "x"
+        } else {
+            ""
+        }
+        say("${pad_to(r.id, 12)}  ${pad_to(mark, 6)}  ${r.label}")?
+    }
+}
+
+fn render_item_one(r: skylight_cli.lists.ItemRow) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let mark = if r.completed {
+        "done"
+    } else {
+        "pending"
+    }
+    say("item ${r.id}: ${r.label} (${mark})")?
+}
+
+fn render_chores(rows: Vec<skylight_cli.chores.ChoreRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("id", 20)}  ${pad_to("start", 10)}  ${pad_to("status", 22)}  ${pad_to("summary", 28)}  ${pad_to("assigned", 14)}  flags")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.chores.ChoreRow { id: "", summary: "", start: .None, assigned: [], up_for_grabs: false, completed: false, completed_on: .None })
+        let start = opt_str_cell(r.start)
+        let status = if r.completed {
+            match r.completed_on {
+                .Some(d) => "done ${d}"
+                .None => "done",
+            }
+        } else {
+            "pending"
+        }
+        let flags = if r.up_for_grabs {
+            "up-for-grabs"
+        } else {
+            ""
+        }
+        let assigned = std.text.join(r.assigned, ",")
+        say("${pad_to(r.id, 20)}  ${pad_to(start, 10)}  ${pad_to(status, 22)}  ${pad_to(r.summary, 28)}  ${pad_to(assigned, 14)}  ${flags}")?
+    }
+}
+
+fn render_points(rows: Vec<skylight_cli.rewards.PointsRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("member", 16)}  points")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.rewards.PointsRow { category_id: "", points: .None })
+        say("${pad_to(r.category_id, 16)}  ${opt_i64_cell(r.points)}")?
+    }
+}
+
+fn render_rewards(rows: Vec<skylight_cli.rewards.RewardRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("id", 12)}  ${pad_to("points", 8)}  ${pad_to("redeemed", 20)}  ${pad_to("name", 28)}  member")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.rewards.RewardRow { id: "", name: "", point_value: 0, description: "", emoji_icon: "", redeemed_at: .None, respawn_on_redemption: false, category_id: "" })
+        say("${pad_to(r.id, 12)}  ${pad_to(std.text.show(r.point_value), 8)}  ${pad_to(opt_str_cell(r.redeemed_at), 20)}  ${pad_to(r.name, 28)}  ${r.category_id}")?
+    }
+}
+
+fn render_reward_one(r: skylight_cli.rewards.RewardRow) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = match r.redeemed_at {
+        .Some(d) => "reward ${r.id}: ${r.name} (${r.point_value} points) member ${r.category_id} redeemed ${d}"
+        .None => "reward ${r.id}: ${r.name} (${r.point_value} points) member ${r.category_id}",
+    }
+    say(line)?
+}
+
+fn render_taskbox(rows: Vec<skylight_cli.rewards.TaskBoxRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("id", 12)}  ${pad_to("points", 8)}  ${pad_to("routine", 8)}  summary")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.rewards.TaskBoxRow { id: "", summary: "", emoji_icon: "", routine: false, reward_points: .None })
+        let routine = if r.routine {
+            "routine"
+        } else {
+            ""
+        }
+        say("${pad_to(r.id, 12)}  ${pad_to(opt_i64_cell(r.reward_points), 8)}  ${pad_to(routine, 8)}  ${r.summary}")?
+    }
+}
+
+fn render_taskbox_one(r: skylight_cli.rewards.TaskBoxRow) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = match r.reward_points {
+        .Some(p) => "task box item ${r.id}: ${r.summary} (${p} points)"
+        .None => "task box item ${r.id}: ${r.summary}",
+    }
+    say(line)?
+}
+
+fn render_devices(rows: Vec<skylight_cli.devices.DeviceRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("id", 16)}  ${pad_to("role", 10)}  ${pad_to("brightness", 11)}  ${pad_to("slideshow", 10)}  sleep")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.devices.DeviceRow { id: "", attrs: skylight_cli.devices.DeviceAttrs { role: .None, brightness: .None, slideshow_speed: .None, sleep_mode_on: .None, currently_sleeping: .None } })
+        let bright = opt_i64_cell(match r.attrs.brightness {
+            .Some(v) => .Some(v.to_i64())
+            .None => .None,
+        })
+        let slide = opt_i64_cell(match r.attrs.slideshow_speed {
+            .Some(v) => .Some(v.to_i64())
+            .None => .None,
+        })
+        say("${pad_to(r.id, 16)}  ${pad_to(opt_str_cell(r.attrs.role), 10)}  ${pad_to(bright, 11)}  ${pad_to(slide, 10)}  ${opt_bool_cell(r.attrs.sleep_mode_on)}")?
+    }
+}
+
+fn render_alarms(rows: Vec<skylight_cli.devices.AlarmRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if rows.len() == 0 {
+        say("none")?
+        return
+    }
+    say("${pad_to("id", 12)}  ${pad_to("enabled", 8)}  ${pad_to("time", 6)}  ${pad_to("volume", 7)}  ${pad_to("label", 20)}  rrule")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.devices.AlarmRow { id: "", attrs: skylight_cli.devices.AlarmAttrs { enabled: .None, time: .None, label: .None, volume: .None, rrule: .None } })
+        let volume = opt_i64_cell(match r.attrs.volume {
+            .Some(v) => .Some(v.to_i64())
+            .None => .None,
+        })
+        let rrule = match r.attrs.rrule {
+            .Some(list) => std.text.join(list, ";")
+            .None => "-",
+        }
+        say("${pad_to(r.id, 12)}  ${pad_to(opt_bool_cell(r.attrs.enabled), 8)}  ${pad_to(opt_str_cell(r.attrs.time), 6)}  ${pad_to(volume, 7)}  ${pad_to(opt_str_cell(r.attrs.label), 20)}  ${rrule}")?
+    }
+}
+
+/// A pass-through JSON document (albums, messages, avatars, colors).
+fn render_doc(move text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if text.len() == 0 {
+        say("none")?
+        return
+    }
+    say(text)?
+}
+
+// ── LISTS ──
+
+/// `lists` — the lists on a frame and their items, plus the write forms.
+fn cmd_lists(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("lists")
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(u)?
+        return
+    }
+    let sub = arg_at(args, 2)
+    if sub.len() == 0 {
+        let .Some(st) = stored_tokens() else { return }
+        let path = skylight_cli.tokens.default_path()
+        let rows = try {
+            let r = try {
+                skylight_cli.lists.get_lists(st.access_token, fid.clone())?
+            } catch {
+                skylight_cli.lists.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                    skylight_cli.lists.get_lists(fresh.access_token, fid.clone())?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.lists.ApiError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.lists.ApiError.Api { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.lists.ApiError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            _ => ?,
+        }
+        render_lists(rows)?
+        return
+    }
+    if sub == "new" {
+        if any_missing(args, ["--label", "--kind", "--color"]) {
+            say(u)?
+            return
+        }
+        let label = (flag(args, "--label").value)
+        let kind = (flag(args, "--kind").value)
+        let color = (flag(args, "--color").value)
+        let .Some(st) = stored_tokens() else { return }
+        let path = skylight_cli.tokens.default_path()
+        let row = try {
+            let r = try {
+                skylight_cli.lists.create_list(st.access_token, fid.clone(), label.clone(), kind.clone(), color.clone())?
+            } catch {
+                skylight_cli.lists.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                    skylight_cli.lists.create_list(fresh.access_token, fid.clone(), label.clone(), kind.clone(), color.clone())?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.lists.ApiError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.lists.ApiError.Api { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.lists.ApiError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            _ => ?,
+        }
+        render_list_one(row)?
+        return
+    }
+    if sub == "edit" {
+        let lid = arg_at(args, 3)
+        if lid.len() == 0 || any_missing(args, ["--label", "--kind", "--color"]) {
+            say(u)?
+            return
+        }
+        let label = (flag(args, "--label").value)
+        let kind = (flag(args, "--kind").value)
+        let color = (flag(args, "--color").value)
+        let .Some(st) = stored_tokens() else { return }
+        let path = skylight_cli.tokens.default_path()
+        let row = try {
+            let r = try {
+                skylight_cli.lists.update_list(st.access_token, fid.clone(), lid.clone(), label.clone(), kind.clone(), color.clone())?
+            } catch {
+                skylight_cli.lists.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                    skylight_cli.lists.update_list(fresh.access_token, fid.clone(), lid.clone(), label.clone(), kind.clone(), color.clone())?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.lists.ApiError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.lists.ApiError.Api { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.lists.ApiError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            _ => ?,
+        }
+        render_list_one(row)?
+        return
+    }
+    if sub == "rm" {
+        let lid = arg_at(args, 3)
+        if lid.len() == 0 {
+            say(u)?
+            return
+        }
+        let .Some(st) = stored_tokens() else { return }
+        let path = skylight_cli.tokens.default_path()
+        try {
+            let r = try {
+                skylight_cli.lists.delete_list(st.access_token, fid.clone(), lid.clone())?
+            } catch {
+                skylight_cli.lists.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                    skylight_cli.lists.delete_list(fresh.access_token, fid.clone(), lid.clone())?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.lists.ApiError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.lists.ApiError.Api { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.lists.ApiError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("lists failed: ${d}")?
+                return
+            }
+            _ => ?,
+        }
+        say("list ${lid} deleted")?
+        return
+    }
+    if sub == "items" {
+        let lid = arg_at(args, 3)
+        if lid.len() == 0 {
+            say(u)?
+            return
+        }
+        let op = arg_at(args, 4)
+        if op.len() == 0 {
+            let .Some(st) = stored_tokens() else { return }
+            let path = skylight_cli.tokens.default_path()
+            let rows = try {
+                let r = try {
+                    skylight_cli.lists.get_list_items(st.access_token, fid.clone(), lid.clone())?
+                } catch {
+                    skylight_cli.lists.ApiError.Auth { .. } => {
+                        let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                        skylight_cli.lists.get_list_items(fresh.access_token, fid.clone(), lid.clone())?
+                    }
+                    _ => ?,
+                }
+                r
+            } catch {
+                skylight_cli.lists.ApiError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Api { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                _ => ?,
+            }
+            render_items(rows)?
+            return
+        }
+        if op == "add" {
+            if any_missing(args, ["--label"]) {
+                say(u)?
+                return
+            }
+            let label = (flag(args, "--label").value)
+            let .Some(st) = stored_tokens() else { return }
+            let path = skylight_cli.tokens.default_path()
+            let row = try {
+                let r = try {
+                    skylight_cli.lists.add_list_item(st.access_token, fid.clone(), lid.clone(), label.clone())?
+                } catch {
+                    skylight_cli.lists.ApiError.Auth { .. } => {
+                        let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                        skylight_cli.lists.add_list_item(fresh.access_token, fid.clone(), lid.clone(), label.clone())?
+                    }
+                    _ => ?,
+                }
+                r
+            } catch {
+                skylight_cli.lists.ApiError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Api { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                _ => ?,
+            }
+            render_item_one(row)?
+            return
+        }
+        if op == "edit" {
+            let iid = arg_at(args, 5)
+            if iid.len() == 0 || any_missing(args, ["--label", "--completed"]) {
+                say(u)?
+                return
+            }
+            let label = (flag(args, "--label").value)
+            let fcomp = flag(args, "--completed")
+            let completed: bool = if fcomp.value == "true" {
+                true
+            } else if fcomp.value == "false" {
+                false
+            } else {
+                say(u)?
+                return
+            }
+            let .Some(st) = stored_tokens() else { return }
+            let path = skylight_cli.tokens.default_path()
+            let row = try {
+                let r = try {
+                    skylight_cli.lists.update_list_item(st.access_token, fid.clone(), lid.clone(), iid.clone(), label.clone(), completed)?
+                } catch {
+                    skylight_cli.lists.ApiError.Auth { .. } => {
+                        let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                        skylight_cli.lists.update_list_item(fresh.access_token, fid.clone(), lid.clone(), iid.clone(), label.clone(), completed)?
+                    }
+                    _ => ?,
+                }
+                r
+            } catch {
+                skylight_cli.lists.ApiError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Api { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                _ => ?,
+            }
+            render_item_one(row)?
+            return
+        }
+        if op == "rm" {
+            let iid = arg_at(args, 5)
+            if iid.len() == 0 {
+                say(u)?
+                return
+            }
+            let .Some(st) = stored_tokens() else { return }
+            let path = skylight_cli.tokens.default_path()
+            try {
+                let r = try {
+                    skylight_cli.lists.delete_list_item(st.access_token, fid.clone(), lid.clone(), iid.clone())?
+                } catch {
+                    skylight_cli.lists.ApiError.Auth { .. } => {
+                        let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                        skylight_cli.lists.delete_list_item(fresh.access_token, fid.clone(), lid.clone(), iid.clone())?
+                    }
+                    _ => ?,
+                }
+                r
+            } catch {
+                skylight_cli.lists.ApiError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Api { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.lists.ApiError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Auth { detail: d } => {
+                    say("lists failed: ${d} — run `skylight-cli login` to sign in again")?
+                    return
+                }
+                skylight_cli.signin.SignInError.Network { detail: d } => {
+                    say("lists failed: ${d}")?
+                    return
+                }
+                _ => ?,
+            }
+            say("item ${iid} deleted")?
+            return
+        }
+        say(u)?
+        return
+    }
+    say(u)?
+}
+
+// ── CHORES ──
+
+/// `chores` — the chores feed between two dates.
+fn cmd_chores(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("chores")
+    let fid = arg_at(args, 1)
+    let after = arg_at(args, 2)
+    let before = arg_at(args, 3)
+    if fid.len() == 0 || after.len() == 0 || before.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.chores.get_chores(st.access_token, fid.clone(), after.clone(), before.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.chores.get_chores(fresh.access_token, fid.clone(), after.clone(), before.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("chores failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("chores failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("chores failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("chores failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("chores failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_chores(rows)?
+}
+
+/// `chores-add` — fan a chore out to the named family members.
+fn cmd_chores_add(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("chores-add")
+    let fid = arg_at(args, 1)
+    let summary = arg_at(args, 2)
+    if fid.len() == 0 || summary.len() == 0 {
+        say(u)?
+        return
+    }
+    let fstart = flag(args, "--start")
+    let undated = has_flag(args, "--undated")
+    if fstart.present && fstart.value.len() > 0 && undated {
+        say(u)?
+        return
+    }
+    let start: Option<str> = if undated {
+        .None
+    } else if fstart.present && fstart.value.len() > 0 {
+        .Some(fstart.value)
+    } else {
+        .None
+    }
+    let categories = flag_values(args, "--category")
+    let description = optional_str(args, "--description")
+    let routine = has_flag(args, "--routine")
+    let grabs = has_flag(args, "--up-for-grabs")
+    let recurring_until = optional_str(args, "--recurring-until")
+    let renewal_unit = optional_str(args, "--renewal-unit")
+    let fi = flag(args, "--renewal-interval")
+    let renewal_interval: Option<i64> = if !fi.present {
+        .None
+    } else {
+        match i64_of(fi.value) {
+            .Some(n) => .Some(n)
+            .None => {
+                say(u)?
+                return
+            }
+        }
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.chores.create_chores(st.access_token, fid.clone(), summary.clone(), start.clone(), categories.clone(), description.clone(), .None, routine, grabs, .None, recurring_until.clone(), renewal_interval, renewal_unit.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.chores.create_chores(fresh.access_token, fid.clone(), summary.clone(), start.clone(), categories.clone(), description.clone(), .None, routine, grabs, .None, recurring_until.clone(), renewal_interval, renewal_unit.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("chores-add failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("chores-add failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("chores-add failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("chores-add failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("chores-add failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("chores created")?
+}
+
+/// `chores-edit` — a partial edit; only the flags the caller passed go out.
+fn cmd_chores_edit(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("chores-edit")
+    let fid = arg_at(args, 1)
+    let cid = arg_at(args, 2)
+    if fid.len() == 0 || cid.len() == 0 {
+        say(u)?
+        return
+    }
+    let summary = optional_str(args, "--summary")
+    let start = optional_str(args, "--start")
+    let description = optional_str(args, "--description")
+    let fr = flag(args, "--routine")
+    let routine: Option<bool> = if !fr.present {
+        .None
+    } else if fr.value == "true" {
+        .Some(true)
+    } else if fr.value == "false" {
+        .Some(false)
+    } else {
+        say(u)?
+        return
+    }
+    let fg = flag(args, "--up-for-grabs")
+    let grabs: Option<bool> = if !fg.present {
+        .None
+    } else if fg.value == "true" {
+        .Some(true)
+    } else if fg.value == "false" {
+        .Some(false)
+    } else {
+        say(u)?
+        return
+    }
+    let edit = skylight_cli.chores.ChoreEdit {
+        summary: summary
+        description: description
+        start: start
+        routine: routine
+        up_for_grabs: grabs
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.chores.update_chore(st.access_token, fid.clone(), cid.clone(), edit.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.chores.update_chore(fresh.access_token, fid.clone(), cid.clone(), edit.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("chores-edit failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("chores-edit failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("chores-edit failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("chores-edit failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("chores-edit failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("chore ${cid} updated")?
+}
+
+/// `chores-done` — tick a chore off (the series id, never the composite id).
+fn cmd_chores_done(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("chores-done")
+    let fid = arg_at(args, 1)
+    let cid = arg_at(args, 2)
+    if fid.len() == 0 || cid.len() == 0 || any_missing(args, ["--on"]) {
+        say(u)?
+        return
+    }
+    let on = (flag(args, "--on").value)
+    let instance_date = optional_str(args, "--instance-date")
+    let instance_time = optional_str(args, "--instance-time")
+    let category_id = optional_str(args, "--category-id")
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let res = try {
+        let r = try {
+            skylight_cli.chores.complete_chore(st.access_token, fid.clone(), cid.clone(), on.clone(), instance_date.clone(), instance_time.clone(), category_id.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.chores.complete_chore(fresh.access_token, fid.clone(), cid.clone(), on.clone(), instance_date.clone(), instance_time.clone(), category_id.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("chores-done failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("chores-done failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("chores-done failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("chores-done failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("chores-done failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    let line = match res.reward_points {
+        .Some(p) => "chore ${cid} complete — +${p} points"
+        .None => "chore ${cid} complete",
+    }
+    let line = match res.milestones_achieved {
+        .Some(m) => "${line}, ${m} milestones achieved"
+        .None => line,
+    }
+    say(line)?
+}
+
+/// `chores-undone` — set a completion back to pending.
+fn cmd_chores_undone(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("chores-undone")
+    let fid = arg_at(args, 1)
+    let cid = arg_at(args, 2)
+    if fid.len() == 0 || cid.len() == 0 {
+        say(u)?
+        return
+    }
+    let instance_date = optional_str(args, "--instance-date")
+    let instance_time = optional_str(args, "--instance-time")
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.chores.uncomplete_chore(st.access_token, fid.clone(), cid.clone(), instance_date.clone(), instance_time.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.chores.uncomplete_chore(fresh.access_token, fid.clone(), cid.clone(), instance_date.clone(), instance_time.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("chores-undone failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("chores-undone failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("chores-undone failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("chores-undone failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("chores-undone failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("chore ${cid} set back to pending")?
+}
+
+/// `chores-rm` — delete a chore outright.
+fn cmd_chores_rm(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("chores-rm")
+    let fid = arg_at(args, 1)
+    let cid = arg_at(args, 2)
+    if fid.len() == 0 || cid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.chores.delete_chore(st.access_token, fid.clone(), cid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.chores.delete_chore(fresh.access_token, fid.clone(), cid.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("chores-rm failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("chores-rm failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("chores-rm failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("chores-rm failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("chores-rm failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("chore ${cid} deleted")?
+}
+
+// ── POINTS AND STARS ──
+
+/// `points` — star balance per family member.
+fn cmd_points(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("points")
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.rewards.get_reward_points(st.access_token, fid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.get_reward_points(fresh.access_token, fid.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("points failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("points failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("points failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("points failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("points failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_points(rows)?
+}
+
+/// `stars give|take` — a signed points delta for one member; take sends the
+/// negative delta.
+fn cmd_stars(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("stars")
+    let sub = arg_at(args, 1)
+    let fid = arg_at(args, 2)
+    let n_str = arg_at(args, 3)
+    if (sub != "give" && sub != "take") || fid.len() == 0 || n_str.len() == 0 {
+        say(u)?
+        return
+    }
+    let fmember = flag(args, "--member")
+    if !(fmember.present && fmember.value.len() > 0) {
+        say(u)?
+        return
+    }
+    let count = i64_of(n_str)
+    let .Some(n) = count else {
+        say(u)?
+        return
+    }
+    let delta = if sub == "give" {
+        n
+    } else {
+        0 - n
+    }
+    let members: Vec<str> = [fmember.value.clone()]
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.rewards.adjust_reward_points(st.access_token, fid.clone(), members.clone(), delta)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.adjust_reward_points(fresh.access_token, fid.clone(), members.clone(), delta)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("stars failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("stars failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("stars failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("stars failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("stars failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_points(rows)?
+}
+
+// ── REWARDS ──
+
+/// `rewards` — the rewards on a frame (one row per member per reward).
+fn cmd_rewards(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("rewards")
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.rewards.get_rewards(st.access_token, fid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.get_rewards(fresh.access_token, fid.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("rewards failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("rewards failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("rewards failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("rewards failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("rewards failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_rewards(rows)?
+}
+
+/// `reward-add` — create a reward (fanned out to the named members).
+fn cmd_reward_add(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("reward-add")
+    let fid = arg_at(args, 1)
+    let name = arg_at(args, 2)
+    if fid.len() == 0 || name.len() == 0 || any_missing(args, ["--points"]) {
+        say(u)?
+        return
+    }
+    let fpoints = flag(args, "--points")
+    let points = i64_of(fpoints.value)
+    let .Some(n) = points else {
+        say(u)?
+        return
+    }
+    let description = optional_str(args, "--description")
+    let emoji = optional_str(args, "--emoji")
+    let categories = flag_values(args, "--category")
+    let respawn = has_flag(args, "--respawn")
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.rewards.create_reward(st.access_token, fid.clone(), name.clone(), n, description, emoji.clone(), categories.clone(), respawn)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.create_reward(fresh.access_token, fid.clone(), name.clone(), n, description, emoji.clone(), categories.clone(), respawn)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("reward-add failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("reward-add failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("reward-add failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("reward-add failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("reward-add failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_reward_one(row)?
+}
+
+/// `reward-edit` — a partial patch; only the flags the caller passed go out.
+fn cmd_reward_edit(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("reward-edit")
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(u)?
+        return
+    }
+    let name = optional_str(args, "--name")
+    let fpoints = flag(args, "--points")
+    let point_value: Option<i64> = if !fpoints.present {
+        .None
+    } else {
+        match i64_of(fpoints.value) {
+            .Some(n) => .Some(n)
+            .None => {
+                say(u)?
+                return
+            }
+        }
+    }
+    let description = optional_str(args, "--description")
+    let emoji = optional_str(args, "--emoji")
+    let fres = flag(args, "--respawn")
+    let respawn: Option<bool> = if !fres.present {
+        .None
+    } else if fres.value == "true" {
+        .Some(true)
+    } else if fres.value == "false" {
+        .Some(false)
+    } else {
+        say(u)?
+        return
+    }
+    let cats = flag_values(args, "--category")
+    let category_ids: Option<Vec<str>> = if cats.len() > 0 {
+        .Some(cats)
+    } else {
+        .None
+    }
+    let patch = skylight_cli.rewards.RewardPatch {
+        name: name
+        point_value: point_value
+        description: description
+        emoji_icon: emoji
+        respawn_on_redemption: respawn
+        category_ids: category_ids
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.rewards.update_reward(st.access_token, fid.clone(), rid.clone(), patch.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.update_reward(fresh.access_token, fid.clone(), rid.clone(), patch.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("reward-edit failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("reward-edit failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("reward-edit failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("reward-edit failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("reward-edit failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_reward_one(row)?
+}
+
+/// `reward-delete` — remove a reward.
+fn cmd_reward_delete(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("reward-delete")
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.rewards.delete_reward(st.access_token, fid.clone(), rid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.delete_reward(fresh.access_token, fid.clone(), rid.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("reward-delete failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("reward-delete failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("reward-delete failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("reward-delete failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("reward-delete failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("reward ${rid} deleted")?
+}
+
+/// `reward-redeem` — spend points on a reward (optionally as one member).
+fn cmd_reward_redeem(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("reward-redeem")
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(u)?
+        return
+    }
+    let category_id = optional_str(args, "--category")
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.rewards.redeem_reward(st.access_token, fid.clone(), rid.clone(), category_id.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.redeem_reward(fresh.access_token, fid.clone(), rid.clone(), category_id.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("reward-redeem failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("reward-redeem failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("reward-redeem failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("reward-redeem failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("reward-redeem failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_reward_one(row)?
+}
+
+/// `reward-unredeem` — cancel a redemption and refund the points.
+fn cmd_reward_unredeem(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("reward-unredeem")
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.rewards.unredeem_reward(st.access_token, fid.clone(), rid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.unredeem_reward(fresh.access_token, fid.clone(), rid.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("reward-unredeem failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("reward-unredeem failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("reward-unredeem failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("reward-unredeem failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("reward-unredeem failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_reward_one(row)?
+}
+
+/// `taskbox` — the frame's task box items.
+fn cmd_taskbox(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("taskbox")
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.rewards.get_task_box(st.access_token, fid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.get_task_box(fresh.access_token, fid.clone())?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("taskbox failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("taskbox failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("taskbox failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("taskbox failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("taskbox failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_taskbox(rows)?
+}
+
+/// `taskbox-add` — add an unscheduled item to the task box.
+fn cmd_taskbox_add(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("taskbox-add")
+    let fid = arg_at(args, 1)
+    let summary = arg_at(args, 2)
+    if fid.len() == 0 || summary.len() == 0 {
+        say(u)?
+        return
+    }
+    let emoji = optional_str(args, "--emoji")
+    let routine = has_flag(args, "--routine")
+    let fpoints = flag(args, "--points")
+    let reward_points: Option<i64> = if !fpoints.present {
+        .None
+    } else {
+        match i64_of(fpoints.value) {
+            .Some(n) => .Some(n)
+            .None => {
+                say(u)?
+                return
+            }
+        }
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.rewards.create_task_box_item(st.access_token, fid.clone(), summary.clone(), emoji.clone(), routine, reward_points)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.rewards.create_task_box_item(fresh.access_token, fid.clone(), summary.clone(), emoji.clone(), routine, reward_points)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("taskbox-add failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("taskbox-add failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("taskbox-add failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("taskbox-add failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("taskbox-add failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_taskbox_one(row)?
+}
+
+// ── DEVICES ──
+
+/// `devices` — the devices on a frame.
+fn cmd_devices(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("devices")
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.devices.get_devices(fid.clone(), st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.get_devices(fid.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("devices failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("devices failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("devices failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("devices failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("devices failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_devices(rows)?
+}
+
+/// `device` — patch device settings (present keys only).
+fn cmd_device(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("device")
+    let fid = arg_at(args, 1)
+    let did = arg_at(args, 2)
+    if fid.len() == 0 || did.len() == 0 {
+        say(u)?
+        return
+    }
+    let fb = flag(args, "--brightness")
+    let brightness: Option<u64> = if !fb.present {
+        .None
+    } else {
+        match u64_of(fb.value) {
+            .Some(n) => .Some(n)
+            .None => {
+                say(u)?
+                return
+            }
+        }
+    }
+    let fs = flag(args, "--slideshow-speed")
+    let slideshow_speed: Option<u64> = if !fs.present {
+        .None
+    } else {
+        match u64_of(fs.value) {
+            .Some(n) => .Some(n)
+            .None => {
+                say(u)?
+                return
+            }
+        }
+    }
+    let fw = flag(args, "--sleep")
+    let sleep_mode_on: Option<bool> = if !fw.present {
+        .None
+    } else if fw.value == "on" {
+        .Some(true)
+    } else if fw.value == "off" {
+        .Some(false)
+    } else {
+        say(u)?
+        return
+    }
+    let patch = skylight_cli.devices.DevicePatch.build(brightness, slideshow_speed, sleep_mode_on)
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.devices.patch_device(fid.clone(), did.clone(), patch, st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.patch_device(fid.clone(), did.clone(), patch.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("device failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("device failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("device failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("device failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("device failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("device ${did} updated")?
+}
+
+/// `sleep` — sleep or wake a screen now ("Sleep now", not the schedule).
+fn cmd_sleep(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("sleep")
+    let fid = arg_at(args, 1)
+    let did = arg_at(args, 2)
+    let mode = arg_at(args, 3)
+    if fid.len() == 0 || did.len() == 0 {
+        say(u)?
+        return
+    }
+    let sleeping: bool = if mode == "on" {
+        true
+    } else if mode == "off" {
+        false
+    } else {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.devices.set_device_sleeping(fid.clone(), did.clone(), sleeping, st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.set_device_sleeping(fid.clone(), did.clone(), sleeping, fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("sleep failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("sleep failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("sleep failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("sleep failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("sleep failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    let line = if sleeping {
+        "device ${did} sleeping now"
+    } else {
+        "device ${did} awake"
+    }
+    say(line)?
+}
+
+/// `alarms` — the alarms on a Buddy device.
+fn cmd_alarms(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("alarms")
+    let fid = arg_at(args, 1)
+    let did = arg_at(args, 2)
+    if fid.len() == 0 || did.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.devices.get_alarms(fid.clone(), did.clone(), st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.get_alarms(fid.clone(), did.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("alarms failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("alarms failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("alarms failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("alarms failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("alarms failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_alarms(rows)?
+}
+
+/// `alarm` — patch one alarm (present keys only).
+fn cmd_alarm(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("alarm")
+    let fid = arg_at(args, 1)
+    let did = arg_at(args, 2)
+    let aid = arg_at(args, 3)
+    if fid.len() == 0 || did.len() == 0 || aid.len() == 0 {
+        say(u)?
+        return
+    }
+    let fe = flag(args, "--enabled")
+    let enabled: Option<bool> = if !fe.present {
+        .None
+    } else if fe.value == "true" {
+        .Some(true)
+    } else if fe.value == "false" {
+        .Some(false)
+    } else {
+        say(u)?
+        return
+    }
+    let time = optional_str(args, "--time")
+    let label = optional_str(args, "--label")
+    let fv = flag(args, "--volume")
+    let volume: Option<u64> = if !fv.present {
+        .None
+    } else {
+        match u64_of(fv.value) {
+            .Some(n) => .Some(n)
+            .None => {
+                say(u)?
+                return
+            }
+        }
+    }
+    let rrules = flag_values(args, "--rrule")
+    let rrule: Option<Vec<str>> = if rrules.len() > 0 {
+        .Some(rrules)
+    } else {
+        .None
+    }
+    let patch = skylight_cli.devices.AlarmPatch.build(enabled, time, label, volume, rrule)
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.devices.patch_alarm(fid.clone(), did.clone(), aid.clone(), patch, st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.patch_alarm(fid.clone(), did.clone(), aid.clone(), patch.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("alarm failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("alarm failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("alarm failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("alarm failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("alarm failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("alarm ${aid} updated")?
+}
+
+/// `albums` — photo albums configured on the frame (raw JSON document).
+fn cmd_albums(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("albums")
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let doc = try {
+        let r = try {
+            skylight_cli.devices.get_albums(fid.clone(), st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.get_albums(fid.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("albums failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("albums failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("albums failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("albums failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("albums failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_doc(doc)?
+}
+
+/// `messages` — the photo/message feed, paginated (raw JSON document).
+fn cmd_messages(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("messages")
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(u)?
+        return
+    }
+    let page_token = match optional_str(args, "--page-token") {
+        .Some(t) => t
+        .None => skylight_cli.devices.MESSAGES_START,
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let doc = try {
+        let r = try {
+            skylight_cli.devices.get_messages(fid.clone(), page_token.clone(), st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.get_messages(fid.clone(), page_token.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("messages failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("messages failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("messages failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("messages failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("messages failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_doc(doc)?
+}
+
+/// `message` — one upload's attributes, where the caption lives (raw JSON).
+fn cmd_message(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("message")
+    let fid = arg_at(args, 1)
+    let mid = arg_at(args, 2)
+    if fid.len() == 0 || mid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let doc = try {
+        let r = try {
+            skylight_cli.devices.get_message(fid.clone(), mid.clone(), st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.get_message(fid.clone(), mid.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("message failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("message failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("message failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("message failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("message failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_doc(doc)?
+}
+
+/// `message-delete` — remove one upload from the frame.
+fn cmd_message_delete(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("message-delete")
+    let fid = arg_at(args, 1)
+    let mid = arg_at(args, 2)
+    if fid.len() == 0 || mid.len() == 0 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    try {
+        let r = try {
+            skylight_cli.devices.delete_message(fid.clone(), mid.clone(), st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.delete_message(fid.clone(), mid.clone(), fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("message-delete failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("message-delete failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("message-delete failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("message-delete failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("message-delete failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    say("message ${mid} deleted")?
+}
+
+/// `avatars` — account avatar options (raw JSON document).
+fn cmd_avatars(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("avatars")
+    if args.len() > 1 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let doc = try {
+        let r = try {
+            skylight_cli.devices.get_avatars(st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.get_avatars(fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("avatars failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("avatars failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("avatars failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("avatars failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("avatars failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_doc(doc)?
+}
+
+/// `colors` — account colour palette (raw JSON document).
+fn cmd_colors(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let u = command_usage("colors")
+    if args.len() > 1 {
+        say(u)?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let doc = try {
+        let r = try {
+            skylight_cli.devices.get_colors(st.access_token)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token, st.device_fingerprint.clone(), path)?
+                skylight_cli.devices.get_colors(fresh.access_token)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("colors failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("colors failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("colors failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("colors failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("colors failed: ${d}")?
+            return
+        }
+        _ => ?,
+    }
+    render_doc(doc)?
 }
 
 test "usage names the login command" {
@@ -119,4 +2585,898 @@ test "usage names the login command" {
 
 test "version is declared in the usage banner" {
     assert usage().contains(VERSION)
+}
+
+test "usage lists the wired domains" {
+    assert usage().contains("login")
+    assert usage().contains("lists")
+    assert usage().contains("chores")
+    assert usage().contains("rewards")
+    assert usage().contains("devices")
+    assert usage().contains(VERSION)
+}
+
+test "renderers print none for empty rows" {
+    provide { std.sys.Host } {
+        render_lists([])?
+        render_items([])?
+        render_chores([])?
+        render_points([])?
+        render_rewards([])?
+        render_taskbox([])?
+        render_devices([])?
+        render_alarms([])?
+        render_doc("")?
+    }
+}
+
+test "flag helpers parse argv" {
+    let argv: Vec<str> = ["lists", "7", "--label", "Milk", "--completed", "false", "--category", "3", "--category", "4"]
+    let f = flag(argv, "--label")
+    assert f.present
+    assert f.value == "Milk"
+    let bad = flag(argv, "--nope")
+    assert !bad.present
+    assert flag_values(argv, "--category").len() == 2
+    assert has_flag(argv, "--completed")
+    assert !any_missing(argv, ["--label", "--category"])
+    assert any_missing(argv, ["--label", "--kind"])
+    assert !any_missing(argv, ["--label"])
+}
+
+test "number and pad helpers behave" {
+    match i64_of("-12") {
+        .Some(n) => assert n == -12
+        .None => assert false
+    }
+    assert i64_of("x") is .None
+    assert u64_of("9") is .Some(_)
+    assert u64_of("-1") is .None
+    assert pad_to("ab", 5) == "ab   "
+    assert pad_to("abcdef", 2) == "abcdef"
+    assert opt_str_cell(.None) == "-"
+    assert opt_i64_cell(.Some(3)) == "3"
+    assert opt_bool_cell(.Some(false)) == "false"
+    assert command_usage("colors").contains("colors")
+    assert command_usage("nope") == usage()
+}
+
+
+// ── calendar ──
+
+fn render_events(rows: Vec<skylight_cli.calendar.EventRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.calendar.EventRow {
+            id: "", summary: "", starts_at: .None, ends_at: .None, all_day: false,
+            description: .None, location: .None, category_ids: [], rrule: [],
+            timezone: .None, kind: .None, calendar_account_id: .None, calendar_id: .None,
+        })
+        let when = (r.starts_at ?? "all day")
+        say("${r.id}  ${when}  ${r.summary}")?
+    }
+}
+
+fn render_event_one(r: skylight_cli.calendar.EventRow) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    say("id: ${r.id}")?
+    say("summary: ${r.summary}")?
+    if r.starts_at is .Some(v) { say("starts: ${v}")? }
+    if r.ends_at is .Some(v) { say("ends: ${v}")? }
+    if r.all_day { say("all-day: true")? }
+    if r.location is .Some(v) { say("location: ${v}")? }
+}
+
+fn render_source_calendars(rows: Vec<skylight_cli.calendar.SourceCalendarRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.calendar.SourceCalendarRow {
+            id: "", name: .None, color: .None, provider: .None,
+            calendar_account_id: .None, calendar_id: .None,
+        })
+        say("${r.id}  ${r.name ?? "?"}  [${r.provider ?? "?"}]")?
+    }
+}
+
+fn render_categories(rows: Vec<skylight_cli.calendar.CategoryRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.calendar.CategoryRow { id: "", name: .None, color: .None })
+        say("${r.id}  ${r.name ?? "?"}")?
+    }
+}
+
+fn cmd_calendar(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let sub = arg_at(args, 1)
+    let fid = arg_at(args, 2)
+    if fid.len() == 0 {
+        say(command_usage("calendar"))?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+
+    if sub == "events" {
+        let from = (optional_str(args, "--from") ?? "")
+        let to = (optional_str(args, "--to") ?? "")
+        let tz = (optional_str(args, "--tz") ?? "UTC")
+        if from.len() == 0 || to.len() == 0 {
+            say(command_usage("calendar events"))?
+            return
+        }
+        let rows = try {
+            let r = try {
+                skylight_cli.calendar.get_calendar_events(st.access_token.clone(), fid.clone(), from.clone(), to.clone(), tz.clone())?
+            } catch {
+                skylight_cli.api.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                    skylight_cli.calendar.get_calendar_events(fresh.access_token, fid, from, to, tz)?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Api { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Network { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("calendar failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("calendar failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            _ => ?,
+        }
+        if rows.len() == 0 {
+            say("no events in that window")?
+            return
+        }
+        render_events(rows)?
+        return
+    }
+
+    if sub == "sources" {
+
+        let rows = try {
+            let r = try {
+                skylight_cli.calendar.get_source_calendars(st.access_token.clone(), fid.clone())?
+            } catch {
+                skylight_cli.api.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                    skylight_cli.calendar.get_source_calendars(fresh.access_token, fid)?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Api { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Network { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("calendar failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("calendar failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            _ => ?,
+        }
+        if rows.len() == 0 {
+            say("no source calendars")?
+            return
+        }
+        render_source_calendars(rows)?
+        return
+    }
+
+    if sub == "members" {
+        let with_profiles = !has_flag(args, "--no-profiles")
+        let rows = try {
+            let r = try {
+                skylight_cli.calendar.get_categories(st.access_token.clone(), fid.clone(), with_profiles)?
+            } catch {
+                skylight_cli.api.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                    skylight_cli.calendar.get_categories(fresh.access_token, fid, with_profiles)?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Api { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Network { detail: d } => {
+                say("calendar failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("calendar failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("calendar failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            _ => ?,
+        }
+        render_categories(rows)?
+        return
+    }
+
+    if sub == "add" {
+        let summary = arg_at(args, 3)
+        let starts = optional_str(args, "--start")
+        let ends = optional_str(args, "--end")
+        if summary.len() == 0 || starts is .None || ends is .None {
+            say(command_usage("calendar add"))?
+            return
+        }
+        let all_day = has_flag(args, "--all-day")
+        let desc = optional_str(args, "--desc")
+        let loc = optional_str(args, "--loc")
+        let members = flag_values(args, "--member")
+        let account = optional_str(args, "--account")
+        let cal = optional_str(args, "--calendar")
+        let rrule = flag_values(args, "--rrule")
+        let tz = (optional_str(args, "--tz") ?? "UTC")
+        let starts_v = (starts ?? "")
+        let ends_v = (ends ?? "")
+        let row = try {
+            let r = try {
+                skylight_cli.calendar.create_calendar_event(st.access_token.clone(), fid.clone(), summary.clone(), starts_v.clone(), ends_v.clone(), all_day, desc.clone(), loc.clone(), .Some(members.clone()), account.clone(), cal.clone(), .Some(rrule.clone()), tz.clone(), "standard")?
+            } catch {
+                skylight_cli.api.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                    skylight_cli.calendar.create_calendar_event(fresh.access_token, fid, summary, starts_v, ends_v, all_day, desc, loc, .Some(members), account, cal, .Some(rrule), tz, "standard")?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => {
+                say("calendar-add failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Api { detail: d } => {
+                say("calendar-add failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Network { detail: d } => {
+                say("calendar-add failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("calendar-add failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("calendar-add failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            _ => ?,
+        }
+        say("created event ${row.id}")?
+        return
+    }
+
+    if sub == "edit" {
+        let eid = arg_at(args, 3)
+        if eid.len() == 0 {
+            say(command_usage("calendar edit"))?
+            return
+        }
+        let edit = skylight_cli.calendar.EventEdit {
+            summary: optional_str(args, "--summary")
+            starts_at: optional_str(args, "--start")
+            ends_at: optional_str(args, "--end")
+            all_day: if has_flag(args, "--all-day") {
+                .Some(true)
+            } else {
+                if has_flag(args, "--no-all-day") {
+                    .Some(false)
+                } else {
+                    .None
+                }
+            }
+            description: optional_str(args, "--desc")
+            location: optional_str(args, "--loc")
+            category_ids: if flag_values(args, "--member").len() > 0 {
+                .Some(flag_values(args, "--member"))
+            } else {
+                .None
+            }
+            rrule: if flag_values(args, "--rrule").len() > 0 {
+                .Some(flag_values(args, "--rrule"))
+            } else {
+                .None
+            }
+            timezone: optional_str(args, "--tz")
+        }
+        let row = try {
+            let r = try {
+                skylight_cli.calendar.update_calendar_event(st.access_token.clone(), fid.clone(), eid.clone(), edit.clone())?
+            } catch {
+                skylight_cli.api.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                    skylight_cli.calendar.update_calendar_event(fresh.access_token, fid, eid.clone(), edit.clone())?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => {
+                say("calendar-edit failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Api { detail: d } => {
+                say("calendar-edit failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Network { detail: d } => {
+                say("calendar-edit failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("calendar-edit failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("calendar-edit failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            _ => ?,
+        }
+        say("updated event ${row.id}")?
+        return
+    }
+
+    if sub == "rm" {
+        let eid = arg_at(args, 3)
+        if eid.len() == 0 {
+            say(command_usage("calendar rm"))?
+            return
+        }
+        let _deleted = try {
+            let r = try {
+                skylight_cli.calendar.delete_calendar_event(st.access_token.clone(), fid.clone(), eid.clone(),)?
+            } catch {
+                skylight_cli.api.ApiError.Auth { .. } => {
+                    let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                    skylight_cli.calendar.delete_calendar_event(fresh.access_token, fid, eid.clone(),)?
+                }
+                _ => ?,
+            }
+            r
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => {
+                say("calendar-rm failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Api { detail: d } => {
+                say("calendar-rm failed: ${d}")?
+                return
+            }
+            skylight_cli.api.ApiError.Network { detail: d } => {
+                say("calendar-rm failed: ${d}")?
+                return
+            }
+            skylight_cli.signin.SignInError.Auth { detail: d } => {
+                say("calendar-rm failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            skylight_cli.signin.SignInError.Network { detail: d } => {
+                say("calendar-rm failed: ${d} — run `skylight-cli login` to sign in again")?
+                return
+            }
+            _ => ?,
+        }
+        say("deleted event ${eid}")?
+        return
+    }
+
+    say(command_usage("calendar"))?
+}
+
+
+fn render_meals_page(page: skylight_cli.meals.MealsPage) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    say("sittings:")?
+    for i in 0..page.sittings.len() {
+        let r = (page.sittings.get_cloned(i) ?? skylight_cli.meals.MealSittingRow { id: "", date: .None, meal_category_id: .None, recipe_id: .None })
+        let date = (r.date ?? "?")
+        say("  ${r.id}  ${date}")?
+    }
+    say("categories:")?
+    for i in 0..page.categories.len() {
+        let r = (page.categories.get_cloned(i) ?? skylight_cli.meals.MealCategoryRow { id: "", name: "", emoji_icon: .None, position: .None })
+        say("  ${r.id}  ${r.name}")?
+    }
+    say("recipes:")?
+    for i in 0..page.recipes.len() {
+        let r = (page.recipes.get_cloned(i) ?? skylight_cli.meals.RecipeRow { id: "", summary: "", description: .None, meal_category_id: .None })
+        say("  ${r.id}  ${r.summary}")?
+    }
+}
+
+fn render_meal_categories(rows: Vec<skylight_cli.meals.MealCategoryRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.meals.MealCategoryRow { id: "", name: "", emoji_icon: .None, position: .None })
+        say("${r.id}  ${r.name}")?
+    }
+}
+
+fn render_meal_sitting(r: skylight_cli.meals.MealSittingRow) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    say("id: ${r.id}")?
+    if r.date is .Some(v) { say("date: ${v}")? }
+    if r.meal_category_id is .Some(v) { say("category: ${v}")? }
+    if r.recipe_id is .Some(v) { say("recipe: ${v}")? }
+}
+
+fn render_recipes(rows: Vec<skylight_cli.meals.RecipeRow>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.meals.RecipeRow { id: "", summary: "", description: .None, meal_category_id: .None })
+        say("${r.id}  ${r.summary}")?
+    }
+}
+
+fn render_recipe_one(r: skylight_cli.meals.RecipeRow) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    say("id: ${r.id}")?
+    say("summary: ${r.summary}")?
+    if r.description is .Some(v) { say("description: ${v}")? }
+    if r.meal_category_id is .Some(v) { say("category: ${v}")? }
+}
+
+fn cmd_meals(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    let dmin = arg_at(args, 2)
+    let dmax = arg_at(args, 3)
+    if fid.len() == 0 || dmin.len() == 0 || dmax.len() == 0 {
+        say(command_usage("meals"))?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let page = try {
+        let r = try {
+            skylight_cli.meals.get_meals(st.access_token.clone(), fid.clone(), dmin.clone(), dmax.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.get_meals(fresh.access_token, fid, dmin, dmax)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("meals failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("meals failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("meals failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("meals failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("meals failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    render_meals_page(page)?
+}
+
+
+fn cmd_meal_categories(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(command_usage("meal-categories"))?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.meals.get_meal_categories(st.access_token.clone(), fid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.get_meal_categories(fresh.access_token, fid)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("meal-categories failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("meal-categories failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("meal-categories failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("meal-categories failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("meal-categories failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    render_meal_categories(rows)?
+}
+
+
+fn cmd_meal_sitting(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    let date = arg_at(args, 2)
+    let cat = arg_at(args, 3)
+    if fid.len() == 0 || date.len() == 0 || cat.len() == 0 {
+        say(command_usage("meal-sitting"))?
+        return
+    }
+    let recipe = optional_str(args, "--recipe")
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.meals.create_meal_sitting(st.access_token.clone(), fid.clone(), date.clone(), cat.clone(), recipe.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.create_meal_sitting(fresh.access_token, fid, date, cat, recipe)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("meal-sitting failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("meal-sitting failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("meal-sitting failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("meal-sitting failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("meal-sitting failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    render_meal_sitting(row)?
+}
+
+
+fn cmd_recipes(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    if fid.len() == 0 {
+        say(command_usage("recipes"))?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        let r = try {
+            skylight_cli.meals.get_recipes(st.access_token.clone(), fid.clone(), "meal_category")?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.get_recipes(fresh.access_token, fid, "meal_category")?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("recipes failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("recipes failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("recipes failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("recipes failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("recipes failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    render_recipes(rows)?
+}
+
+
+fn cmd_recipe(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(command_usage("recipe"))?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.meals.get_recipe(st.access_token.clone(), fid.clone(), rid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.get_recipe(fresh.access_token, fid, rid)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("recipe failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("recipe failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("recipe failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("recipe failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("recipe failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    render_recipe_one(row)?
+}
+
+
+fn cmd_recipe_create(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    let summary = arg_at(args, 2)
+    if fid.len() == 0 || summary.len() == 0 {
+        say(command_usage("recipe-create"))?
+        return
+    }
+    let desc = optional_str(args, "--description")
+    let cat = optional_str(args, "--category")
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.meals.create_recipe(st.access_token.clone(), fid.clone(), summary.clone(), desc.clone(), cat.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.create_recipe(fresh.access_token, fid, summary, desc, cat)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("recipe-create failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("recipe-create failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("recipe-create failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("recipe-create failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("recipe-create failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    render_recipe_one(row)?
+}
+
+
+fn cmd_recipe_update(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(command_usage("recipe-update"))?
+        return
+    }
+    let patch = skylight_cli.meals.RecipePatch {
+        summary: optional_str(args, "--summary")
+        description: optional_str(args, "--description")
+        meal_category_id: optional_str(args, "--category")
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let row = try {
+        let r = try {
+            skylight_cli.meals.update_recipe(st.access_token.clone(), fid.clone(), rid.clone(), patch.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.update_recipe(fresh.access_token, fid, rid, patch)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("recipe-update failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("recipe-update failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("recipe-update failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("recipe-update failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("recipe-update failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    render_recipe_one(row)?
+}
+
+
+fn cmd_recipe_delete(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(command_usage("recipe-delete"))?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let _deleted = try {
+        let r = try {
+            skylight_cli.meals.delete_recipe(st.access_token.clone(), fid.clone(), rid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.delete_recipe(fresh.access_token, fid, rid)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("recipe-delete failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("recipe-delete failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("recipe-delete failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("recipe-delete failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("recipe-delete failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    say("deleted recipe")?
+}
+
+
+fn cmd_recipe_to_list(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let fid = arg_at(args, 1)
+    let rid = arg_at(args, 2)
+    if fid.len() == 0 || rid.len() == 0 {
+        say(command_usage("recipe-to-list"))?
+        return
+    }
+    let .Some(st) = stored_tokens() else { return }
+    let path = skylight_cli.tokens.default_path()
+    let reply = try {
+        let r = try {
+            skylight_cli.meals.add_recipe_to_grocery_list(st.access_token.clone(), fid.clone(), rid.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+                skylight_cli.meals.add_recipe_to_grocery_list(fresh.access_token, fid, rid)?
+            }
+            _ => ?,
+        }
+        r
+    } catch {
+        skylight_cli.api.ApiError.Auth { detail: d } => {
+            say("recipe-to-list failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            say("recipe-to-list failed: ${d}")?
+            return
+        }
+        skylight_cli.api.ApiError.Network { detail: d } => {
+            say("recipe-to-list failed: ${d}")?
+            return
+        }
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            say("recipe-to-list failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        skylight_cli.signin.SignInError.Network { detail: d } => {
+            say("recipe-to-list failed: ${d} — run `skylight-cli login` to sign in again")?
+            return
+        }
+        _ => ?,
+    }
+    if reply.len() > 0 {
+        say(reply)?
+    }
+    say("recipe added to the grocery list")?
 }
