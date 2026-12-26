@@ -15,7 +15,7 @@ new language.
 
 ## Status
 
-v0.3.0 — command surface at parity with the Python client across the
+v0.3.1 — command surface at parity with the Python client across the
 non-media domains: calendar (events CRUD for a date range, source
 calendars, family members), lists and list items, chores (create, edit,
 complete/uncomplete, delete), rewards and star points (balances, adjust,
@@ -23,6 +23,10 @@ rewards CRUD, redeem/unredeem), the task box, meals and recipes
 (sittings, categories, recipes CRUD, recipe to grocery list), and
 devices (get/patch/sleep, alarms) plus the social reads (albums,
 messages, avatars, colors). Media upload is out of scope for v1.
+
+A `self-update` command downloads the latest release for your
+platform from GitHub, verifies its sha256 against the published
+digest, and replaces the installed binary.
 
 Sign-in is a one-time email verification: after `login`, an expiring
 access token is renewed automatically from the stored refresh token —

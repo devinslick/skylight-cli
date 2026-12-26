@@ -1,0 +1,233 @@
+namespace skylight_cli.update
+
+/// Self-update: fetch the latest GitHub release for this project, pick the
+/// asset matching the current platform, verify its sha256 against the digest
+/// GitHub publishes alongside the release, and atomically replace the
+/// installed binary. GitHub hosts are pinned; the Skylight origin pin does
+/// not apply here (no credentials ever cross this path).
+pub enum UpdateError {
+    Network { detail: str }
+    Verify { detail: str }
+    Config { detail: str }
+}
+
+@derive(std.Json)
+pub struct LatestAsset {
+    pub name: Option<str>
+    pub browser_download_url: Option<str>
+    pub digest: Option<str>
+}
+
+@derive(std.Json)
+pub struct LatestRelease {
+    pub tag_name: Option<str>
+    pub assets: Option<Vec<LatestAsset>>
+}
+
+const RELEASES_API: str = "https://api.github.com/repos/devinslick/skylight-cli/releases/latest"
+const SHA_CSV: str = "skylight-cli-linux-x64\n"
+
+fn host_allowed(url: str) -> bool {
+    url.contains("https://github.com/")
+        || url.contains("https://api.github.com/")
+        || url.contains("https://objects.githubusercontent.com/")
+        || url.contains("https://release-assets.githubusercontent.com/")
+}
+
+fn add_ua(move req: http.ClientRequest) -> http.ClientRequest fails { UpdateError } {
+    try {
+        req.with_header("User-Agent", "skylight-cli/${skylight_cli.VERSION}")?
+    } catch {
+        _ => fail UpdateError.Network { detail: "a request header was rejected" },
+    }
+}
+
+/// GET with a bounded manual redirect loop over the pinned GitHub hosts.
+fn follow_get(move url: str) -> http.ClientResponse needs { http.Client } fails { UpdateError } {
+    let mut_url = url
+    loop (hop: u64 = 0, u: str = mut_url) {
+        if !host_allowed(u.clone()) {
+            fail UpdateError.Config { detail: "the update endpoint is not a pinned GitHub host" }
+        }
+        if hop > 5u64 {
+            fail UpdateError.Network { detail: "too many redirects fetching the release" }
+        }
+        let resp = try {
+            http.Client.execute(add_ua(http.ClientRequest.get(u.clone()))?)?
+        } catch {
+            e => fail UpdateError.Network { detail: "the request to GitHub failed" },
+        }
+        if resp.status >= 301u16 && resp.status <= 308u16 {
+            let loc = (resp.header("Location") ?? "")
+            if loc.len() == 0 {
+                fail UpdateError.Network { detail: "a redirect had no Location header" }
+            }
+            continue(hop + 1u64, loc)
+        }
+        if resp.status != 200u16 {
+            fail UpdateError.Network { detail: "GitHub answered HTTP ${resp.status}" }
+        }
+        return resp
+    }
+}
+
+fn hex_of(data: [u8]) -> str {
+    let hex: [u8; 16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]
+    let out = std.bytes.Bytes.new()
+    for i in 0..data.len() {
+        let b = data[i]
+        let hi = b / 16u8
+        let lo = b - hi * 16u8
+        out.push_byte(hex[hi.to_u64()])
+        out.push_byte(hex[lo.to_u64()])
+    }
+    let s = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    s
+}
+
+pub fn sha256_hex(data: [u8]) -> str {
+    hex_of(std.crypto.sha256(data))
+}
+
+/// The release asset matching this build's platform.
+pub fn asset_name_for(os: std.os.Os) -> str fails { UpdateError } {
+    match os {
+        .Linux => "skylight-cli-linux-x64"
+        .MacOs => "skylight-cli-macos-arm64"
+        .Windows => "skylight-cli-windows-x64.exe"
+        .Wasm => fail UpdateError.Config { detail: "self-update is not supported on wasm" },
+    }
+}
+
+/// True when the latest tag differs from the running version (tags are
+/// `vMAJOR.MINOR.PATCH`; the running version carries no `v`).
+pub fn version_differs(move tag: str, move current: str) -> bool {
+    let t = if tag.starts_with("v") {
+        tag[1..tag.len()].clone()
+    } else {
+        tag
+    }
+    t != current
+}
+
+fn parse_latest(text: str, what: str) -> LatestRelease fails { UpdateError } {
+    try {
+        std.json.decode<LatestRelease>(text)?
+    } catch {
+        std.json.Bad { .. } => fail UpdateError.Network { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+}
+
+/// The latest release document from the GitHub API.
+pub fn fetch_latest() -> LatestRelease needs { http.Client } fails { UpdateError } {
+    let resp = try {
+        follow_get(RELEASES_API.clone())?
+    } catch {
+        e => fail e,
+    }
+    let body = try {
+        resp.text()?
+    } catch {
+        e => fail UpdateError.Network { detail: "reading the release body failed" },
+    }
+    parse_latest(body, "latest-release")?
+}
+
+fn pick_asset(rel: LatestRelease) -> LatestAsset fails { UpdateError } {
+    let want = asset_name_for(std.os.target())?
+    let none = LatestAsset { name: .None, browser_download_url: .None, digest: .None }
+    let rows = (rel.assets ?? [])
+    for i in 0..rows.len() {
+        let a = (rows.get_cloned(i) ?? none)
+        if (a.name ?? "") == want {
+            return a
+        }
+    }
+    fail UpdateError.Config { detail: "the latest release has no asset for this platform (${want})" }
+}
+
+fn expected_digest(asset: LatestAsset) -> str fails { UpdateError } {
+    let d = (asset.digest ?? "")
+    if !d.starts_with("sha256:") {
+        fail UpdateError.Verify { detail: "the release asset carries no sha256 digest" }
+    }
+    d[7..d.len()].clone()
+}
+
+/// Where the running command lives: the first PATH entry holding the
+/// executable name for this platform.
+pub fn resolve_installed() -> str needs { std.sys.Env, std.sys.Fs } fails { UpdateError } {
+    let os = std.os.target()
+    let name = "skylight-cli${(std.os.os_names(os)).exe_suffix}"
+    let sep = match os {
+        .Windows => ";"
+        _ => ":",
+    }
+    let path_var = (std.sys.Env.var("PATH") ?? "")
+    let dirs = path_var.split(sep)
+    for i in 0..dirs.len() {
+        let dir = (dirs.get_cloned(i) ?? "")
+        if dir.len() == 0 {
+            continue
+        }
+        let candidate = "${dir}/${name}"
+        let present = try {
+            std.sys.Fs.exists(candidate)?
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if present {
+            return candidate
+        }
+    }
+    fail UpdateError.Config { detail: "could not find ${name} on PATH — install it to a directory on PATH first" }
+}
+
+/// Full self-update: returns a human summary line. `force` replaces the
+/// binary even when the running version already matches the latest tag.
+pub fn perform(move force: bool, move current_version: str) -> str needs { http.Client, std.sys.Fs, std.sys.Env } fails { UpdateError } {
+    let rel = fetch_latest()?
+    let tag = (rel.tag_name ?? "")
+    if tag.len() == 0 {
+        fail UpdateError.Network { detail: "the latest-release response has no tag" }
+    }
+    if !force && !version_differs(tag.clone(), current_version.clone()) {
+        return "already on the latest release (${tag})"
+    }
+    let asset = pick_asset(rel)?
+    let expected = expected_digest(asset)?
+    let url = (asset.browser_download_url ?? "")
+    if url.len() == 0 {
+        fail UpdateError.Config { detail: "the release asset has no download url" }
+    }
+    let data = follow_get(url)?.bytes()
+    let actual = sha256_hex(data)
+    if actual != expected {
+        fail UpdateError.Verify { detail: "checksum mismatch: GitHub says ${expected}, downloaded bytes hash to ${actual} — not replacing the binary" }
+    }
+    let target = resolve_installed()?
+    // stage the new bytes, then copy them over the installed binary —
+    // write_atomic would land 0644 and drop the exec bit, and copy_file
+    // carries the SOURCE's mode, so the summary tells non-Windows users
+    // to restore the exec bit (the temp file is reused on every update)
+    let tmp = "${target}.update-tmp"
+    try {
+        std.sys.Fs.write_atomic(tmp, data)?
+    } catch {
+        std.sys.IoError { .. } => fail UpdateError.Network { detail: "writing the update staging file failed" },
+    }
+    try {
+        std.sys.Fs.copy_file(tmp, target)?
+    } catch {
+        std.sys.IoError { .. } => fail UpdateError.Network { detail: "replacing the installed binary failed" },
+    }
+    if std.os.target() is .Windows {
+        return "updated ${target}: ${current_version} -> ${tag}"
+    }
+    return "updated ${target}: ${current_version} -> ${tag}\none step left: run  chmod +x ${target}"
+    "updated ${target}: ${current_version} -> ${tag}"
+}

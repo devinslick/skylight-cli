@@ -2,10 +2,10 @@ namespace skylight_cli
 
 /// The release version — single source for the usage banner, the version
 /// command, and the User-Agent headers.
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.3.1"
 
 pub fn usage() -> str {
-    "skylight-cli ${VERSION} — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + emailed code; --email <address> and --password-stdin skip the prompts)\n  status   show whether tokens are stored (never prints them)\n  frames   list the frames on the account (refreshes an expired token automatically)\n  version  print the version\n\nlists — shopping and to-do lists:\n  lists <fid>                                  the lists on a frame (id label kind color)\n  lists <fid> items <lid>                      one list's items (id done label)\n  lists <fid> items <lid> add --label L        append an item\n  lists <fid> items <lid> edit <item-id> --label L --completed true|false\n  lists <fid> items <lid> rm <item-id>         remove an item\n  lists <fid> new --label L --kind K --color C\n  lists <fid> edit <lid> --label L --kind K --color C\n  lists <fid> rm <lid>\n\nchores:\n  chores <fid> <after> <before>                the chores between two dates (YYYY-MM-DD)\n  chores-add <fid> <summary> [--start D | --undated] [--category id]... [--description s] [--routine] [--up-for-grabs] [--recurring-until D] [--renewal-unit u] [--renewal-interval n]\n  chores-edit <fid> <cid> [--summary s] [--start D] [--description s] [--routine true|false] [--up-for-grabs true|false]\n  chores-done <fid> <cid> --on D [--instance-date D] [--instance-time HH:MM] [--category-id id]\n  chores-undone <fid> <cid> [--instance-date D] [--instance-time HH:MM]\n  chores-rm <fid> <cid>\n\nrewards and stars:\n  points <fid>                                 star balance per family member\n  stars give <fid> <n> --member <category-id>  give stars to one member\n  stars take <fid> <n> --member <category-id>  take stars away (sends a negative delta)\n  rewards <fid>                                the rewards on a frame\n  reward-add <fid> <name> --points N [--description s] [--emoji e] [--category id]... [--respawn]\n  reward-edit <fid> <rid> [--name s] [--points N] [--description s] [--emoji e] [--respawn true|false] [--category id]...\n  reward-delete <fid> <rid>\n  reward-redeem <fid> <rid> [--category id]\n  reward-unredeem <fid> <rid>\n  taskbox <fid>                                the frame's task box\n  taskbox-add <fid> <summary> [--emoji e] [--routine] [--points N]\n\ndevices:\n  devices <fid>                                the devices on a frame\n  device <fid> <did> [--brightness N] [--slideshow-speed N] [--sleep on|off]\n  sleep <fid> <did> on|off                     sleep or wake a screen now\n  alarms <fid> <did>                           the alarms on a Buddy device\n  alarm <fid> <did> <aid> [--enabled true|false] [--time HH:MM] [--label s] [--volume N] [--rrule s]...\n  albums <fid>                                 photo albums (raw JSON document)\n  messages <fid> [--page-token t]              the photo/message feed (raw JSON document)\n  message <fid> <mid>                          one upload's attributes (raw JSON document)\n  message-delete <fid> <mid>                   delete one upload\n  avatars                                      account avatar options (raw JSON document)\n  colors                                       account colour palette (raw JSON document)\ncalendar:\n  calendar events <fid> --from D --to D [--tz TZ]  events in a window\n  calendar add <fid> \"Title\" --start TS --end TS [--all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]\n  calendar edit <fid> <event-id> [--summary S] [--start TS] [--end TS] [--all-day | --no-all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]\n  calendar rm <fid> <event-id>                 delete an event\n  calendar sources <fid>                       connected calendars\n  calendar members <fid> [--no-profiles]       family members (assignment targets)\n\nmeals and recipes:\n  meals <fid> <from> <to>                      sittings, slots and recipes in a window\n  meal-categories <fid>                        the meal slots\n  meal-sitting <fid> <date> <category-id> [--recipe id]\n  recipes <fid>                                the recipes on a frame\n  recipe <fid> <recipe-id>                     one recipe\n  recipe-create <fid> \"Summary\" [--description D] [--category id]\n  recipe-update <fid> <recipe-id> [--summary S] [--description D] [--category id]\n  recipe-delete <fid> <recipe-id>\n  recipe-to-list <fid> <recipe-id>             add a recipe's ingredients to the grocery list\n"
+    "skylight-cli ${VERSION} — the Skylight Calendar from your terminal.\n\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\ncommands:\n  login    sign in to Skylight (password + emailed code; --email <address> and --password-stdin skip the prompts)\n  status   show whether tokens are stored (never prints them)\n  frames   list the frames on the account (refreshes an expired token automatically)\n  version  print the version\n\nlists — shopping and to-do lists:\n  lists <fid>                                  the lists on a frame (id label kind color)\n  lists <fid> items <lid>                      one list's items (id done label)\n  lists <fid> items <lid> add --label L        append an item\n  lists <fid> items <lid> edit <item-id> --label L --completed true|false\n  lists <fid> items <lid> rm <item-id>         remove an item\n  lists <fid> new --label L --kind K --color C\n  lists <fid> edit <lid> --label L --kind K --color C\n  lists <fid> rm <lid>\n\nchores:\n  chores <fid> <after> <before>                the chores between two dates (YYYY-MM-DD)\n  chores-add <fid> <summary> [--start D | --undated] [--category id]... [--description s] [--routine] [--up-for-grabs] [--recurring-until D] [--renewal-unit u] [--renewal-interval n]\n  chores-edit <fid> <cid> [--summary s] [--start D] [--description s] [--routine true|false] [--up-for-grabs true|false]\n  chores-done <fid> <cid> --on D [--instance-date D] [--instance-time HH:MM] [--category-id id]\n  chores-undone <fid> <cid> [--instance-date D] [--instance-time HH:MM]\n  chores-rm <fid> <cid>\n\nrewards and stars:\n  points <fid>                                 star balance per family member\n  stars give <fid> <n> --member <category-id>  give stars to one member\n  stars take <fid> <n> --member <category-id>  take stars away (sends a negative delta)\n  rewards <fid>                                the rewards on a frame\n  reward-add <fid> <name> --points N [--description s] [--emoji e] [--category id]... [--respawn]\n  reward-edit <fid> <rid> [--name s] [--points N] [--description s] [--emoji e] [--respawn true|false] [--category id]...\n  reward-delete <fid> <rid>\n  reward-redeem <fid> <rid> [--category id]\n  reward-unredeem <fid> <rid>\n  taskbox <fid>                                the frame's task box\n  taskbox-add <fid> <summary> [--emoji e] [--routine] [--points N]\n\ndevices:\n  devices <fid>                                the devices on a frame\n  device <fid> <did> [--brightness N] [--slideshow-speed N] [--sleep on|off]\n  sleep <fid> <did> on|off                     sleep or wake a screen now\n  alarms <fid> <did>                           the alarms on a Buddy device\n  alarm <fid> <did> <aid> [--enabled true|false] [--time HH:MM] [--label s] [--volume N] [--rrule s]...\n  albums <fid>                                 photo albums (raw JSON document)\n  messages <fid> [--page-token t]              the photo/message feed (raw JSON document)\n  message <fid> <mid>                          one upload's attributes (raw JSON document)\n  message-delete <fid> <mid>                   delete one upload\n  avatars                                      account avatar options (raw JSON document)\n  colors                                       account colour palette (raw JSON document)\ncalendar:\n  calendar events <fid> --from D --to D [--tz TZ]  events in a window\n  calendar add <fid> \"Title\" --start TS --end TS [--all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]\n  calendar edit <fid> <event-id> [--summary S] [--start TS] [--end TS] [--all-day | --no-all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]\n  calendar rm <fid> <event-id>                 delete an event\n  calendar sources <fid>                       connected calendars\n  calendar members <fid> [--no-profiles]       family members (assignment targets)\n\nmeals and recipes:\n  meals <fid> <from> <to>                      sittings, slots and recipes in a window\n  meal-categories <fid>                        the meal slots\n  meal-sitting <fid> <date> <category-id> [--recipe id]\n  recipes <fid>                                the recipes on a frame\n  recipe <fid> <recipe-id>                     one recipe\n  recipe-create <fid> \"Summary\" [--description D] [--category id]\n  recipe-update <fid> <recipe-id> [--summary S] [--description D] [--category id]\n  recipe-delete <fid> <recipe-id>\n  recipe-to-list <fid> <recipe-id>             add a recipe's ingredients to the grocery list\n\nkeeping current:\n  self-update [--force]                        download and replace this binary from the latest GitHub release\n"
 }
 
 /// The one-line synopsis for a command word; the per-command usage hint
@@ -29,6 +29,7 @@ pub fn command_usage(move name: str) -> str {
         "reward-unredeem" => "usage: skylight-cli reward-unredeem <frame-id> <reward-id>"
         "taskbox" => "usage: skylight-cli taskbox <frame-id>"
         "taskbox-add" => "usage: skylight-cli taskbox-add <frame-id> <summary> [--emoji e] [--routine] [--points N]"
+        "self-update" => "usage: skylight-cli self-update [--force]"
         "calendar" => "usage: skylight-cli calendar events <fid> --from D --to D [--tz TZ] | calendar add <fid> \"Title\" --start TS --end TS | calendar edit <fid> <event-id> | calendar rm <fid> <event-id> | calendar sources <fid> | calendar members <fid>"
         "calendar-events" => "usage: skylight-cli calendar events <frame-id> --from D --to D [--tz TZ]"
         "calendar-add" => "usage: skylight-cli calendar add <frame-id> \"Title\" --start TS --end TS [--all-day] [--desc S] [--loc S] [--member id]... [--tz TZ]"
@@ -314,6 +315,10 @@ pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.I
         }
         if cmd == "recipe-to-list" {
             cmd_recipe_to_list(args)?
+            return
+        }
+        if cmd == "self-update" {
+            cmd_self_update(args)?
             return
         }
     }
@@ -3507,4 +3512,28 @@ fn cmd_recipe_to_list(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sy
         say(reply)?
     }
     say("recipe added to the grocery list")?
+}
+
+/// `self-update` — download the latest release binary for this platform
+/// from GitHub, verify its sha256, and atomically replace this command.
+fn cmd_self_update(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError, skylight_cli.signin.SignInError, std.NotFound } {
+    let force = has_flag(args, "--force")
+    say("checking for updates...")?
+    let outcome = try {
+        skylight_cli.update.perform(force, skylight_cli.VERSION.clone())?
+    } catch {
+        skylight_cli.update.UpdateError.Network { detail: d } => {
+            say("self-update failed: ${d}")?
+            return
+        }
+        skylight_cli.update.UpdateError.Verify { detail: d } => {
+            say("self-update failed: ${d}")?
+            return
+        }
+        skylight_cli.update.UpdateError.Config { detail: d } => {
+            say("self-update failed: ${d}")?
+            return
+        }
+    }
+    say(outcome)?
 }

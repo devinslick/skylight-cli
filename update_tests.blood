@@ -1,0 +1,58 @@
+namespace skylight_cli.update
+
+fn page_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+fn route(move prefix: str, reply: http.StubReply) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: prefix }, reply.clone()))
+}
+
+const DOC: str = "{\"tag_name\":\"v9.9.9\",\"assets\":[{\"name\":\"skylight-cli-linux-x64\",\"browser_download_url\":\"https://github.com/x/skylight-cli-linux-x64\",\"digest\":\"sha256:deadbeef\"},{\"name\":\"other.zip\",\"browser_download_url\":\"https://github.com/x/other.zip\",\"digest\":\"sha256:00\"}]}"
+
+test "version_differs compares the tag without its v prefix" {
+    assert version_differs("v0.3.1", "0.3.0")
+    assert !version_differs("v0.3.0", "0.3.0")
+    assert !version_differs("0.3.0", "0.3.0")
+    assert version_differs("0.4.0", "0.3.0")
+}
+
+test "asset_name_for maps the build target" {
+    assert (asset_name_for(std.os.Os.Linux)? == "skylight-cli-linux-x64")
+    assert (asset_name_for(std.os.Os.MacOs)? == "skylight-cli-macos-arm64")
+    assert (asset_name_for(std.os.Os.Windows)? == "skylight-cli-windows-x64.exe")
+}
+
+test "sha256_hex hashes the way the sha256sum tool prints" {
+    std.test.assert_eq_str("empty", sha256_hex(std.bytes.of_str("")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    std.test.assert_eq_str("abc", sha256_hex(std.bytes.of_str("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+}
+
+test "fetch_latest decodes the release document" {
+    provide { http.Client.Stub(route("/repos/devinslick", page_reply(DOC))) } {
+        let rel = fetch_latest()?
+        let tag = (rel.tag_name ?? "")
+        std.test.assert_eq_str("tag", tag, "v9.9.9")
+        let rows = (rel.assets ?? [])
+        std.test.assert_eq("asset count", rows.len(), 2u64)
+    }
+}
+
+test "perform refuses a checksum mismatch before touching anything" {
+    provide { std.sys.SystemEnv, std.sys.MemFs, http.Client.Stub(route("https://", page_reply(DOC))) } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/repos/devinslick" }, page_reply(DOC))).with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/x/" }, page_reply("not-a-binary")))) } {
+            let res = try {
+                perform(true, "0.0.1")?
+                "no-error"
+            } catch {
+                UpdateError.Verify { detail: d } => {
+                    std.test.assert_eq("verify mentions the mismatch", d.contains("checksum mismatch"), true)
+                    "verify-failed"
+                }
+                UpdateError.Network { .. } => "network-error",
+                UpdateError.Config { .. } => "config-error",
+            }
+            std.test.assert_eq_str("outcome", res, "verify-failed")
+        }
+    }
+}
