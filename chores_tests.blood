@@ -76,7 +76,6 @@ test "complete_chore sends the compact body and reports what it earned" {
     provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(completions_reply())))) } {
         let res = complete_chore("at-token", "1", "5", "2026-10-06")?
         assert (res.reward_points ?? -1) == 5
-        assert (res.milestones_achieved ?? -1) == 1
         let sent = http.ClientStubCtrl.requests()
         assert sent.len() == 1
         assert sent[0u64].method is .Put

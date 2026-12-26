@@ -37,7 +37,6 @@ pub struct ChoreRow {
 /// `.None`).
 pub struct CompletionResult {
     pub reward_points: Option<i64>
-    pub milestones_achieved: Option<i64>
 }
 
 /// The flat fan-out create body, in the web app's exact key order — every key
@@ -113,7 +112,6 @@ struct ChoresDoc {
 @derive(std.Json)
 struct ChoreMeta {
     reward_points: Option<i64>
-    milestones_achieved: Option<i64>
 }
 
 @derive(std.Json)
@@ -347,10 +345,9 @@ pub fn complete_chore(
     } catch {
         std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON completions response (${skylight_cli.signin.body_hint(text)})" },
     }
-    let meta = (doc.meta ?? ChoreMeta { reward_points: .None, milestones_achieved: .None })
+    let meta = (doc.meta ?? ChoreMeta { reward_points: .None })
     CompletionResult {
         reward_points: meta.reward_points
-        milestones_achieved: meta.milestones_achieved
     }
 }
 

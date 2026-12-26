@@ -1321,10 +1321,6 @@ fn cmd_chores_done(args: Vec<str>) needs { std.sys.Stdio, std.sys.Env, std.sys.F
         .Some(p) => "chore ${cid} complete — +${p} points"
         .None => "chore ${cid} complete",
     }
-    let line = match res.milestones_achieved {
-        .Some(m) => "${line}, ${m} milestones achieved"
-        .None => line,
-    }
     say(line)?
 }
 
