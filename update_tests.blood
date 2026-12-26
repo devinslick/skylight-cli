@@ -8,7 +8,7 @@ fn route(move prefix: str, reply: http.StubReply) -> http.ClientStubConfig {
     http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: prefix }, reply.clone()))
 }
 
-const DOC: str = "{\"tag_name\":\"v9.9.9\",\"assets\":[{\"name\":\"skylight-cli-linux-x64\",\"browser_download_url\":\"https://github.com/x/skylight-cli-linux-x64\",\"digest\":\"sha256:deadbeef\"},{\"name\":\"other.zip\",\"browser_download_url\":\"https://github.com/x/other.zip\",\"digest\":\"sha256:00\"}]}"
+const DOC: str = "{\"tag_name\":\"v9.9.9\",\"assets\":[{\"name\":\"skylight-cli-linux-x64\",\"browser_download_url\":\"https://github.com/x/skylight-cli-linux-x64\",\"digest\":\"sha256:deadbeef\"},{\"name\":\"skylight-cli-macos-arm64\",\"browser_download_url\":\"https://github.com/x/skylight-cli-macos-arm64\",\"digest\":\"sha256:deadbeef\"},{\"name\":\"skylight-cli-windows-x64.exe\",\"browser_download_url\":\"https://github.com/x/skylight-cli-windows-x64.exe\",\"digest\":\"sha256:deadbeef\"},{\"name\":\"other.zip\",\"browser_download_url\":\"https://github.com/x/other.zip\",\"digest\":\"sha256:00\"}]}"
 
 test "version_differs compares the tag without its v prefix" {
     assert version_differs("v0.3.1", "0.3.0")
@@ -34,7 +34,7 @@ test "fetch_latest decodes the release document" {
         let tag = (rel.tag_name ?? "")
         std.test.assert_eq_str("tag", tag, "v9.9.9")
         let rows = (rel.assets ?? [])
-        std.test.assert_eq("asset count", rows.len(), 2u64)
+        std.test.assert_eq("asset count", rows.len(), 4u64)
     }
 }
 
