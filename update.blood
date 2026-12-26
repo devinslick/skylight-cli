@@ -210,24 +210,17 @@ pub fn perform(move force: bool, move current_version: str) -> str needs { http.
         fail UpdateError.Verify { detail: "checksum mismatch: GitHub says ${expected}, downloaded bytes hash to ${actual} — not replacing the binary" }
     }
     let target = resolve_installed()?
-    // stage the new bytes, then copy them over the installed binary —
-    // write_atomic would land 0644 and drop the exec bit, and copy_file
-    // carries the SOURCE's mode, so the summary tells non-Windows users
-    // to restore the exec bit (the temp file is reused on every update)
-    let tmp = "${target}.update-tmp"
+    // write lands atomically (save_atomic: sibling temp + rename) and, when
+    // replacing an existing regular file — the only case self-update hits,
+    // since the target is PATH-resolved — POSIX preserves its mode bits, so
+    // the exec bit survives. write_atomic lacks that preservation (verified:
+    // it landed 0644 over a 0755 target), which is why the plain write is
+    // the right primitive here.
     try {
-        std.sys.Fs.write_atomic(tmp, data)?
-    } catch {
-        std.sys.IoError { .. } => fail UpdateError.Network { detail: "writing the update staging file failed" },
-    }
-    try {
-        std.sys.Fs.copy_file(tmp, target)?
+        let bytes = std.Vec.from_fn(data.len(), |i| data[i])
+        std.sys.Fs.write(target.clone(), bytes)?
     } catch {
         std.sys.IoError { .. } => fail UpdateError.Network { detail: "replacing the installed binary failed" },
     }
-    if std.os.target() is .Windows {
-        return "updated ${target}: ${current_version} -> ${tag}"
-    }
-    return "updated ${target}: ${current_version} -> ${tag}\none step left: run  chmod +x ${target}"
     "updated ${target}: ${current_version} -> ${tag}"
 }
