@@ -1,0 +1,273 @@
+namespace skylight_cli.devices
+
+fn ok_json(method: http.Method, move prefix: str, move body: str) -> http.StubRoute {
+    http.StubRoute.text(method, http.StubMatch.Prefix { prefix: prefix }, 200u16, body)
+}
+
+fn ok_status(method: http.Method, move prefix: str, status: u16, move body: str) -> http.StubRoute {
+    http.StubRoute.ok(method, http.StubMatch.Prefix { prefix: prefix }, status, http.ClientHeaders.new(), std.bytes.of_str(body))
+}
+
+fn body_str_of(req: http.ClientRequest) -> str {
+    match req.body {
+        http.ClientBody.Bytes { data } => {
+            let s = try {
+                std.text.from_utf8_slice(data.view_of())?
+            } catch {
+                std.Malformed { .. } => "",
+            }
+            s
+        }
+        http.ClientBody.Text { data } => data.clone(),
+        http.ClientBody.Json { data } => data.clone(),
+        http.ClientBody.Empty => "",
+    }
+}
+
+/// The reference's own get_devices fixture: a numeric id, a null id.
+fn devices_doc() -> str {
+    "{\"data\": [{\"id\": 7, \"attributes\": {\"role\": \"buddy\", \"brightness\": 200, \"sleep_mode_on\": false, \"currently_sleeping\": true}}, {\"id\": null, \"attributes\": {\"role\": \"shadow\"}}]}"
+}
+
+test "devices rows carry stringified ids and typed attributes, dropping id-less rows" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/devices", devices_doc()))) } {
+        let rows = get_devices("1", "at-token")?
+        assert rows.len() == 1
+        let first = (rows.get_cloned(0) ?? DeviceRow { id: "", attrs: no_attrs() })
+        assert first.id == "7"
+        assert first.attrs.role == Option.Some("buddy")
+        assert first.attrs.brightness == Option.Some(200u64)
+        assert first.attrs.sleep_mode_on == Option.Some(false)
+        assert first.attrs.currently_sleeping == Option.Some(true)
+    }
+}
+
+test "a devices document with a missing data member comes back as zero rows" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/devices", "{}"))) } {
+        let rows = get_devices("1", "at-token")?
+        assert rows.len() == 0
+    }
+}
+
+test "a non-object devices document is an Api error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/devices", "[]"))) } {
+        let api = try {
+            get_devices("1", "at-token")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("unexpected shape")
+    }
+}
+
+test "a 401 maps to the refresh-me Auth error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_status(http.Method.Get, "/api/frames/1/devices", 401u16, ""))) } {
+        let auth = try {
+            get_devices("1", "stale-token")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert auth
+    }
+}
+
+test "a non-json 200 is an Api error that describes the body" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/devices", "<html>portal</html>"))) } {
+        let api = try {
+            get_devices("1", "at-token")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert api.contains("an HTML page")
+        assert !api.contains("portal")
+    }
+}
+
+test "patch_device sends a flat body with only the set keys" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Patch, "/api/frames/1/devices/7", "{\"data\": {\"attributes\": {\"brightness\": 200}}}"))) } {
+        let reply = patch_device("1", "7", DevicePatch { brightness: .Some(200), slideshow_speed: .None, sleep_mode_on: .None }, "at-token")?
+        std.test.assert_eq_str("patch reply", reply, "{\"data\": {\"attributes\": {\"brightness\": 200}}}")
+        let sent: Vec<http.ClientRequest> = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        for req in sent {
+            let body = body_str_of(req)
+            std.test.assert_eq_str("patch body", body, "{\"brightness\":200}")
+            assert !body.contains("data")
+            assert req.url.ends_with("/api/frames/1/devices/7")
+            assert req.method is http.Method.Patch
+        }
+    }
+}
+
+test "sleep posts to start_sleep and wake to end_sleep with an empty body" {
+    let cfg = http.ClientStubConfig.empty()
+        .with_route(ok_json(http.Method.Post, "/api/frames/1/devices/7/start_sleep", "{\"data\": {}}"))
+        .with_route(ok_json(http.Method.Post, "/api/frames/1/devices/7/end_sleep", ""))
+    provide { http.Client.Stub(cfg) } {
+        let slept = set_device_sleeping("1", "7", true, "at-token")?
+        std.test.assert_eq_str("sleep reply", slept, "{\"data\": {}}")
+        let sent: Vec<http.ClientRequest> = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        for req in sent {
+            assert req.url.ends_with("/api/frames/1/devices/7/start_sleep")
+            assert http.ClientBody.is_empty(req.body)
+        }
+        http.ClientStubCtrl.clear_requests()
+        let woke = set_device_sleeping("1", "7", false, "at-token")?
+        assert woke.len() == 0
+        let sent2: Vec<http.ClientRequest> = http.ClientStubCtrl.requests()
+        assert sent2.len() == 1
+        for req in sent2 {
+            assert req.url.ends_with("/api/frames/1/devices/7/end_sleep")
+            assert http.ClientBody.is_empty(req.body)
+        }
+    }
+}
+
+test "alarms parse into typed rows" {
+    let doc = "{\"data\": [{\"id\": \"a1\", \"attributes\": {\"enabled\": true, \"time\": \"07:00\", \"label\": \"Wake up\", \"volume\": 30, \"rrule\": [\"FREQ=DAILY\"]}}]}"
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/devices/7/alarms", doc))) } {
+        let rows = get_alarms("1", "7", "at-token")?
+        assert rows.len() == 1
+        let first = (rows.get_cloned(0) ?? AlarmRow { id: "", attrs: AlarmAttrs { enabled: .None, time: .None, label: .None, volume: .None, rrule: .None } })
+        assert first.id == "a1"
+        assert first.attrs.enabled == Option.Some(true)
+        assert first.attrs.time == Option.Some("07:00")
+        assert first.attrs.label == Option.Some("Wake up")
+        assert first.attrs.volume == Option.Some(30u64)
+        let rules = (first.attrs.rrule ?? [])
+        assert rules.len() == 1
+        let rule = (rules.get_cloned(0) ?? "")
+        assert rule == "FREQ=DAILY"
+    }
+}
+
+test "patch_alarm sends a flat body with only the set keys" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Patch, "/api/frames/1/devices/7/alarms/a1", "{\"data\": {}}"))) } {
+        let reply = patch_alarm("1", "7", "a1", AlarmPatch { enabled: .Some(true), time: .Some("07:15"), label: .None, volume: .None, rrule: .Some(["FREQ=DAILY"]) }, "at-token")?
+        std.test.assert_eq_str("alarm reply", reply, "{\"data\": {}}")
+        let sent: Vec<http.ClientRequest> = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        for req in sent {
+            let body = body_str_of(req)
+            std.test.assert_eq_str("alarm body", body, "{\"enabled\":true,\"time\":\"07:15\",\"rrule\":[\"FREQ=DAILY\"]}")
+            assert !body.contains("alarm\":")
+            assert req.url.ends_with("/api/frames/1/devices/7/alarms/a1")
+        }
+    }
+}
+
+test "get_message returns the row's attributes" {
+    let doc = "{\"data\": {\"id\": \"42\", \"type\": \"message_status\", \"attributes\": {\"caption\": \"Sunday brunch\", \"sender_name\": \"Grandma\"}}}"
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/messages/42", doc))) } {
+        let attrs = get_message("1", "42", "at-token")?
+        std.test.assert_eq_str("message attrs", attrs, "{\"caption\": \"Sunday brunch\", \"sender_name\": \"Grandma\"}")
+    }
+}
+
+test "get_message refuses a 200 without an attributes object" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/messages/42", "{\"data\": {\"id\": \"42\"}}"))) } {
+        let api = try {
+            get_message("1", "42", "at-token")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("unexpected shape")
+        assert api.contains("attributes")
+    }
+}
+
+test "delete_message tolerates an empty 200" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_status(http.Method.Delete, "/api/frames/1/messages/42", 200u16, ""))) } {
+        let reply = delete_message("1", "42", "at-token")?
+        assert reply.len() == 0
+    }
+}
+
+test "record ids are checked before any request" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        for bad in ["../other", "1?x=1", ""] {
+            let api = try {
+                get_devices(bad.clone(), "at-token")?
+                ""
+            } catch {
+                skylight_cli.api.ApiError.Api { detail: d } => d,
+                _ => ?,
+            }
+            assert api.contains("not an identifier")
+            let api2 = try {
+                get_message("1", bad.clone(), "at-token")?
+                ""
+            } catch {
+                skylight_cli.api.ApiError.Api { detail: d } => d,
+                _ => ?,
+            }
+            assert api2.contains("not an identifier")
+        }
+        assert http.ClientStubCtrl.request_count() == 0
+    }
+}
+
+test "the messages feed passes through and carries the page_token" {
+    let feed = "{\"data\": [{\"id\": \"m1\", \"attributes\": {\"sender_name\": \"Grandma\"}}]}"
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/messages", feed.clone()))) } {
+        let reply = get_messages("1", move MESSAGES_START, "at-token")?
+        std.test.assert_eq_str("feed", reply, feed)
+        let sent: Vec<http.ClientRequest> = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        for req in sent {
+            assert req.url.contains("page_token=__START__")
+        }
+        http.ClientStubCtrl.clear_requests()
+        let reply2 = get_messages("1", "tkn_2", "at-token")?
+        std.test.assert_eq_str("feed page 2", reply2, feed)
+        let sent2: Vec<http.ClientRequest> = http.ClientStubCtrl.requests()
+        for req in sent2 {
+            assert req.url.contains("page_token=tkn_2")
+        }
+    }
+}
+
+test "albums pass through unchanged" {
+    let doc = "{\"data\": [{\"id\": \"alb1\", \"attributes\": {\"name\": \"Family\"}}]}"
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/frames/1/albums", doc.clone()))) } {
+        let reply = get_albums("1", "at-token")?
+        std.test.assert_eq_str("albums", reply, doc)
+    }
+}
+
+test "avatars and colors pass through unchanged" {
+    let cfg = http.ClientStubConfig.empty()
+        .with_route(ok_json(http.Method.Get, "/api/avatars", "{\"data\": []}"))
+        .with_route(ok_json(http.Method.Get, "/api/colors", "{\"data\": []}"))
+    provide { http.Client.Stub(cfg) } {
+        let avatars = get_avatars("at-token")?
+        std.test.assert_eq_str("avatars", avatars, "{\"data\": []}")
+        let colors = get_colors("at-token")?
+        std.test.assert_eq_str("colors", colors, "{\"data\": []}")
+    }
+}
+
+test "a non-json social read is an Api error that describes the body" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(ok_json(http.Method.Get, "/api/avatars", "<html>portal</html>"))) } {
+        let api = try {
+            get_avatars("at-token")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert api.contains("an HTML page")
+        assert !api.contains("portal")
+    }
+}

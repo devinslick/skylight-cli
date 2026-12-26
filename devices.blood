@@ -1,0 +1,482 @@
+namespace skylight_cli.devices
+
+// The device/alarm/social domain, mirroring skylight_api.client:
+// devices (get/patch/sleep), alarms (get/patch), albums, messages
+// (feed, one, delete), avatars, colors. Media upload is out of scope.
+// Every path id is checked before any request leaves; 401 maps to
+// `Auth` (the caller refreshes and retries), everything else is
+// terminal. Document-shaped replies pass through with their payload
+// keys untouched, exactly as the reference library returns parsed
+// dicts it never reshapes.
+
+/// The page_token that starts a messages feed page walk.
+pub const MESSAGES_START: str = "__START__"
+
+/// One device on a frame, as `{id, attributes}` (the reference's row shape).
+pub struct DeviceRow {
+    pub id: str
+    pub attrs: DeviceAttrs
+}
+
+/// The device attributes the CLI understands. Everything is optional:
+/// the reference keeps the raw attributes dict and reads it defensively.
+pub struct DeviceAttrs {
+    pub role: Option<str>
+    pub brightness: Option<u64>
+    pub slideshow_speed: Option<u64>
+    pub sleep_mode_on: Option<bool>
+    pub currently_sleeping: Option<bool>
+}
+
+/// The flat PATCH body for device settings (no JSON:API envelope, no
+/// `device` wrapper — an envelope is refused server-side). Fields left
+/// `.None` are omitted from the body entirely.
+@derive(std.Json)
+pub struct DevicePatch {
+    @std.Json(omit_empty: true) pub brightness: Option<u64>
+    @std.Json(omit_empty: true) pub slideshow_speed: Option<u64>
+    @std.Json(omit_empty: true) pub sleep_mode_on: Option<bool>
+}
+
+pub fn DevicePatch.build(move brightness: Option<u64>, move slideshow_speed: Option<u64>, move sleep_mode_on: Option<bool>) -> DevicePatch {
+    DevicePatch { brightness: brightness, slideshow_speed: slideshow_speed, sleep_mode_on: sleep_mode_on }
+}
+
+/// One alarm on a Buddy device, as `{id, attributes}`.
+pub struct AlarmRow {
+    pub id: str
+    pub attrs: AlarmAttrs
+}
+
+/// The alarm attributes the CLI understands (time is "HH:MM").
+pub struct AlarmAttrs {
+    pub enabled: Option<bool>
+    pub time: Option<str>
+    pub label: Option<str>
+    pub volume: Option<u64>
+    pub rrule: Option<Vec<str>>
+}
+
+/// The flat PATCH body for an alarm (an `{"alarm": {...}}` wrapper is a 500).
+@derive(std.Json)
+pub struct AlarmPatch {
+    @std.Json(omit_empty: true) pub enabled: Option<bool>
+    @std.Json(omit_empty: true) pub time: Option<str>
+    @std.Json(omit_empty: true) pub label: Option<str>
+    @std.Json(omit_empty: true) pub volume: Option<u64>
+    @std.Json(omit_empty: true) pub rrule: Option<Vec<str>>
+}
+
+pub fn AlarmPatch.build(move enabled: Option<bool>, move time: Option<str>, move label: Option<str>, move volume: Option<u64>, move rrule: Option<Vec<str>>) -> AlarmPatch {
+    AlarmPatch { enabled: enabled, time: time, label: label, volume: volume, rrule: rrule }
+}
+
+/// A record id as one URL path segment, or a refusal before any request.
+/// Ids are opaque tokens of letters, digits, `-` and `_` (the reference's
+/// `_id` guard): ids are interpolated into string-built paths, and an id
+/// of `../other` would otherwise name another frame.
+pub fn checked_id(move raw: str) -> str fails { skylight_cli.api.ApiError } {
+    let ok = raw.len() > 0
+    let mut_all = ok
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        let alnum = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+        if !(alnum || b == 45 || b == 95) {
+            mut_all = false
+        }
+    }
+    if !mut_all {
+        fail skylight_cli.api.ApiError.Api { detail: "refusing to build a request path with id \"${raw}\": not an identifier" }
+    }
+    raw
+}
+
+/// The row's `id`, `.None` when absent or null (such rows are dropped,
+/// like the reference's `id is not None` filter). String and numeric ids
+/// are accepted — Skylight emits both; anything else is an Api error.
+fn id_from_row(row: std.json.Cursor, what: str) -> Option<str> fails { skylight_cli.api.ApiError } {
+    let holder = try {
+        row.get_field("id")?
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let cur = match holder {
+        .Some(c) => c,
+        .None => return .None,
+    }
+    let k = try {
+        cur.kind()?
+    } catch {
+        std.json.Bad { .. } => return .None,
+    }
+    if k is std.json.Kind.Null {
+        return .None
+    }
+    if k is std.json.Kind.Str {
+        let s = try {
+            cur.as_str()?
+        } catch {
+            std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an id that cannot be read" },
+        }
+        return .Some(checked_id(s)?)
+    }
+    if k is std.json.Kind.Number {
+        let n = try {
+            cur.as_i64()?
+        } catch {
+            std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an id that is not an identifier" },
+        }
+        return .Some(checked_id(std.text.show(n))?)
+    }
+    fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an id that is not an identifier" }
+}
+
+fn no_attrs() -> DeviceAttrs {
+    DeviceAttrs { role: .None, brightness: .None, slideshow_speed: .None, sleep_mode_on: .None, currently_sleeping: .None }
+}
+
+/// Optional field readers that never refuse a row: a missing, null or
+/// oddly-typed member is just absent (the reference reads attributes
+/// defensively and keeps the raw dict whatever it holds).
+fn lenient_str(o: std.json.Cursor, key: str) -> Option<str> {
+    try {
+        o.opt_str(key)?
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+fn lenient_bool(o: std.json.Cursor, key: str) -> Option<bool> {
+    try {
+        o.opt_bool(key)?
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+fn lenient_u64(o: std.json.Cursor, key: str) -> Option<u64> {
+    try {
+        o.opt_u64(key)?
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+fn lenient_strs(o: std.json.Cursor, key: str) -> Option<Vec<str>> {
+    let holder = try {
+        o.opt_field(key)?
+    } catch {
+        std.json.Bad { .. } => return .None,
+    }
+    let cur = match holder {
+        .Some(c) => c,
+        .None => return .None,
+    }
+    let is_arr = try {
+        cur.kind()? is std.json.Kind.Array
+    } catch {
+        std.json.Bad { .. } => return .None,
+    }
+    if !is_arr {
+        return .None
+    }
+    let out: Vec<str> = []
+    try {
+        let it = cur
+        loop {
+            match it.next_elem()? {
+                .None => break,
+                .Some(el) => {
+                    if el.kind()? is std.json.Kind.Str {
+                        out.push(el.as_str()?)
+                    }
+                }
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(out)
+}
+
+fn attrs_of(row: std.json.Cursor) -> Option<std.json.Cursor> {
+    let holder = try {
+        row.get_field("attributes")?
+    } catch {
+        std.json.Bad { .. } => return .None,
+    }
+    let cur = match holder {
+        .Some(c) => c,
+        .None => return .None,
+    }
+    let is_obj = try {
+        cur.kind()? is std.json.Kind.Object
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    if !is_obj {
+        return .None
+    }
+    .Some(cur)
+}
+
+fn device_attrs_of(row: std.json.Cursor) -> DeviceAttrs {
+    match attrs_of(row) {
+        .Some(a) => DeviceAttrs {
+            role: lenient_str(a, "role")
+            brightness: lenient_u64(a, "brightness")
+            slideshow_speed: lenient_u64(a, "slideshow_speed")
+            sleep_mode_on: lenient_bool(a, "sleep_mode_on")
+            currently_sleeping: lenient_bool(a, "currently_sleeping")
+        }
+        .None => no_attrs(),
+    }
+}
+
+fn alarm_attrs_of(row: std.json.Cursor) -> AlarmAttrs {
+    match attrs_of(row) {
+        .Some(a) => AlarmAttrs {
+            enabled: lenient_bool(a, "enabled")
+            time: lenient_str(a, "time")
+            label: lenient_str(a, "label")
+            volume: lenient_u64(a, "volume")
+            rrule: lenient_strs(a, "rrule")
+        }
+        .None => AlarmAttrs { enabled: .None, time: .None, label: .None, volume: .None, rrule: .None },
+    }
+}
+
+/// The `data` rows of a collection document: the document must be an
+/// object, `data` defaults to empty when absent and must be a list, and
+/// rows that are not objects are dropped (the reference's `_data_rows`).
+fn walk_device_rows(move text: str, move what: str) -> Vec<DeviceRow> fails { skylight_cli.api.ApiError } {
+    let rows: Vec<DeviceRow> = []
+    try {
+        let doc = std.json.Cursor.new(text)
+        if !(doc.kind()? is std.json.Kind.Object) {
+            fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (the document is not an object)" }
+        }
+        let arr = match doc.get_field("data")? {
+            .None => return rows,
+            .Some(c) => c,
+        }
+        if !(arr.kind()? is std.json.Kind.Array) {
+            fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (data is not a list)" }
+        }
+        let it = arr
+        loop {
+            match it.next_elem()? {
+                .None => break,
+                .Some(row) => {
+                    if row.kind()? is std.json.Kind.Object {
+                        let rid = id_from_row(row, what)?
+                        match rid {
+                            .Some(id) => rows.push(DeviceRow { id: id, attrs: device_attrs_of(row) }),
+                            .None => {},
+                        }
+                    }
+                }
+            }
+        }
+        rows
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape" },
+        _ => ?,
+    }
+}
+
+fn walk_alarm_rows(move text: str, move what: str) -> Vec<AlarmRow> fails { skylight_cli.api.ApiError } {
+    let rows: Vec<AlarmRow> = []
+    try {
+        let doc = std.json.Cursor.new(text)
+        if !(doc.kind()? is std.json.Kind.Object) {
+            fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (the document is not an object)" }
+        }
+        let arr = match doc.get_field("data")? {
+            .None => return rows,
+            .Some(c) => c,
+        }
+        if !(arr.kind()? is std.json.Kind.Array) {
+            fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (data is not a list)" }
+        }
+        let it = arr
+        loop {
+            match it.next_elem()? {
+                .None => break,
+                .Some(row) => {
+                    if row.kind()? is std.json.Kind.Object {
+                        let rid = id_from_row(row, what)?
+                        match rid {
+                            .Some(id) => rows.push(AlarmRow { id: id, attrs: alarm_attrs_of(row) }),
+                            .None => {},
+                        }
+                    }
+                }
+            }
+        }
+        rows
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape" },
+        _ => ?,
+    }
+}
+
+/// A 200 body the reference parses as JSON must be one JSON value (an
+/// empty body counts as no document, like the reference's None/{});
+/// anything else — captive portal, WAF page, trailing junk — is an Api
+/// error described by class, never by content.
+fn checked_doc(move text: str, move what: str) -> str fails { skylight_cli.api.ApiError } {
+    if text.len() == 0 {
+        return text
+    }
+    let ok = try {
+        let doc = std.json.Cursor.new(text)
+        doc.skip_value()?
+        doc.at_end()
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    if !ok {
+        fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" }
+    }
+    text
+}
+
+/// List the devices attached to a frame. Frame-level settings live on the
+/// device; the writable resource is `/api/frames/{fid}/devices/{did}`.
+pub fn get_devices(move frame_id: str, move token: str) -> Vec<DeviceRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let what = "GET /api/frames/${fid}/devices"
+    let text = skylight_cli.api.get_json("/api/frames/${fid}/devices", [], token, what)?
+    let text = checked_doc(text, what.clone())?
+    walk_device_rows(text, what)?
+}
+
+/// PATCH device settings (brightness 0-255, slideshow_speed,
+/// sleep_mode_on, …) with a flat JSON body; returns the fresh device
+/// resource document so callers can update local state without a re-fetch.
+pub fn patch_device(move frame_id: str, move device_id: str, patch: DevicePatch, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let did = checked_id(device_id)?
+    let what = "PATCH /api/frames/${fid}/devices/${did}"
+    let body = std.json.encode<DevicePatch>(patch)
+    let text = skylight_cli.api.patch_json(skylight_cli.api.JsonWrite { path: "/api/frames/${fid}/devices/${did}", token: token, body: body, what: what.clone() })?
+    checked_doc(text, what)?
+}
+
+/// Sleep the screen now (`start_sleep`) or wake it (`end_sleep`) — the
+/// app's "Sleep now": a POST with no body onto one of two action paths.
+/// Nothing here touches the sleep schedule.
+pub fn set_device_sleeping(move frame_id: str, move device_id: str, sleeping: bool, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let did = checked_id(device_id)?
+    let action = if sleeping {
+        "start_sleep"
+    } else {
+        "end_sleep"
+    }
+    let what = "POST /api/frames/${fid}/devices/${did}/${action}"
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite { path: "/api/frames/${fid}/devices/${did}/${action}", token: token, body: "", what: what.clone() })?
+    checked_doc(text, what)?
+}
+
+/// Alarms on a Buddy, as `{id, attributes}`. Only the collection route
+/// exists — `GET .../alarms/{id}` is a 404.
+pub fn get_alarms(move frame_id: str, move device_id: str, move token: str) -> Vec<AlarmRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let did = checked_id(device_id)?
+    let what = "GET /api/frames/${fid}/devices/${did}/alarms"
+    let text = skylight_cli.api.get_json("/api/frames/${fid}/devices/${did}/alarms", [], token, what)?
+    let text = checked_doc(text, what.clone())?
+    walk_alarm_rows(text, what)?
+}
+
+/// PATCH an alarm (enabled, time "HH:MM", label, volume, rrule, …) with a
+/// flat body like patch_device; returns the reply document unchanged.
+pub fn patch_alarm(move frame_id: str, move device_id: str, move alarm_id: str, patch: AlarmPatch, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let did = checked_id(device_id)?
+    let aid = checked_id(alarm_id)?
+    let what = "PATCH /api/frames/${fid}/devices/${did}/alarms/${aid}"
+    let body = std.json.encode<AlarmPatch>(patch)
+    let text = skylight_cli.api.patch_json(skylight_cli.api.JsonWrite { path: "/api/frames/${fid}/devices/${did}/alarms/${aid}", token: token, body: body, what: what.clone() })?
+    checked_doc(text, what)?
+}
+
+/// Photo albums configured on the frame; the document passes through.
+pub fn get_albums(move frame_id: str, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let what = "GET /api/frames/${fid}/albums"
+    let text = skylight_cli.api.get_json("/api/frames/${fid}/albums", [], token, what)?
+    checked_doc(text, what)?
+}
+
+/// The photo/message feed, paginated by `page_token` (MESSAGES_START
+/// begins the walk); the document passes through untouched.
+pub fn get_messages(move frame_id: str, move page_token: str, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let what = "GET /api/frames/${fid}/messages"
+    let params: Vec<skylight_cli.api.Pair> = [skylight_cli.api.Pair { name: "page_token", value: page_token }]
+    let text = skylight_cli.api.get_json("/api/frames/${fid}/messages", params, token, what)?
+    checked_doc(text, what)?
+}
+
+/// One upload's details — the only place a photo's caption lives (the
+/// feed carries none). Returns the row's `attributes` object; a 200
+/// without a data/attributes object is an Api error, never an empty caption.
+pub fn get_message(move frame_id: str, move message_id: str, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let mid = checked_id(message_id)?
+    let what = "GET /api/frames/${fid}/messages/${mid}"
+    let text = skylight_cli.api.get_json("/api/frames/${fid}/messages/${mid}", [], token, what)?
+    let out = try {
+        let doc = std.json.Cursor.new(text)
+        let data = match doc.get_field("data")? {
+            .None => fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (the document has no data object)" },
+            .Some(c) => c,
+        }
+        if !(data.kind()? is std.json.Kind.Object) {
+            fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (the document is not an object)" }
+        }
+        let attrs = match data.get_field("attributes")? {
+            .None => fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (attributes is missing)" },
+            .Some(a) => a,
+        }
+        if !(attrs.kind()? is std.json.Kind.Object) {
+            fail skylight_cli.api.ApiError.Api { detail: "${what} → 200 with an unexpected shape (attributes is not an object)" }
+        }
+        std.text.from_utf8_slice(attrs.raw()?)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+        std.Malformed { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+        _ => ?,
+    }
+    out
+}
+
+/// Delete one uploaded photo or video from the frame (a plain DELETE on
+/// the message resource; there is no bulk route). Returns the (usually
+/// empty) reply body.
+pub fn delete_message(move frame_id: str, move message_id: str, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let mid = checked_id(message_id)?
+    let what = "DELETE /api/frames/${fid}/messages/${mid}"
+    let text = skylight_cli.api.delete_json("/api/frames/${fid}/messages/${mid}", token, what)?
+    checked_doc(text, what)?
+}
+
+/// Account-wide avatar options (used on family member profiles); the
+/// document passes through.
+pub fn get_avatars(move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "GET /api/avatars"
+    let text = skylight_cli.api.get_json("/api/avatars", [], token, what)?
+    checked_doc(text, what)?
+}
+
+/// Account-wide colour palette (used on categories and lists); the
+/// document passes through.
+pub fn get_colors(move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "GET /api/colors"
+    let text = skylight_cli.api.get_json("/api/colors", [], token, what)?
+    checked_doc(text, what)?
+}

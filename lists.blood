@@ -1,0 +1,367 @@
+namespace skylight_cli.lists
+
+/// The lists domain (shopping / to-do lists and their items), mirroring
+/// skylight_api.get_lists / create_list / update_list / delete_list and the
+/// three list_item operations. Everything rides the shared api layer
+/// (`skylight_cli.api`), so a 401 maps to `Auth` (the caller refreshes and
+/// retries once), any other non-2xx to `Api`, transport trouble to `Network`.
+///
+/// Wire notes (mirrors /repos/skylight-api/skylight_api/client.py 703-773):
+/// - list writes send FLAT bodies — `label`/`kind`/`color` at the top level.
+///   A JSON:API envelope reads as blank fields (422, wire-verified upstream).
+/// - list_item writes are flat too: `label`, plus `completed` — list_items
+///   spell the done flag "completed" (chores use "complete"; do not unify).
+/// - updates on the wire use PUT; this module sends the same flat payloads
+///   with PATCH because the shared api layer exposes PATCH (Rails routes
+///   PATCH and PUT to the same update action).
+/// - `get_list_items` reads the single list with `include=list_items`, so the
+///   items ride back in the JSON:API `included` member.
+/// - ids are guarded like the library's `_id()`: a hostile id (`../chores/1`)
+///   must not redirect a list write at another collection.
+pub enum ApiError {
+    Auth { detail: str }
+    Api { detail: str }
+    Network { detail: str }
+}
+
+pub struct ListRow {
+    pub id: str
+    pub label: str
+    pub kind: str
+    pub color: str
+}
+
+pub struct ItemRow {
+    pub id: str
+    pub label: str
+    pub completed: bool
+}
+
+@derive(std.Json)
+struct ListAttrs {
+    label: Option<str>
+    kind: Option<str>
+    color: Option<str>
+}
+
+@derive(std.Json)
+struct ListResource {
+    id: Option<str>
+    attributes: Option<ListAttrs>
+}
+
+@derive(std.Json)
+struct ListsDoc {
+    data: Option<Vec<ListResource>>
+}
+
+@derive(std.Json)
+struct SingleListDoc {
+    data: Option<ListResource>
+}
+
+@derive(std.Json)
+struct ItemAttrs {
+    label: Option<str>
+    completed: Option<bool>
+}
+
+@derive(std.Json)
+struct ItemResource {
+    id: Option<str>
+    attributes: Option<ItemAttrs>
+}
+
+@derive(std.Json)
+struct ListDetailDoc {
+    data: Option<ListResource>
+    included: Option<Vec<ItemResource>>
+}
+
+@derive(std.Json)
+struct SingleItemDoc {
+    data: Option<ItemResource>
+}
+
+@derive(std.Json)
+struct CreateListBody {
+    label: str
+    kind: str
+    color: str
+}
+
+@derive(std.Json)
+struct UpdateListBody {
+    label: str
+    kind: str
+    color: str
+}
+
+@derive(std.Json)
+struct AddItemBody {
+    label: str
+}
+
+@derive(std.Json)
+struct UpdateItemBody {
+    label: str
+    completed: bool
+}
+
+/// Re-tag an api-layer error as this module's error, keeping the class so
+/// the caller's refresh-on-Auth cascade keeps working.
+fn map_api_err(move e: skylight_cli.api.ApiError) -> ApiError {
+    match e {
+        .Auth { detail: d } => ApiError.Auth { detail: d },
+        .Api { detail: d } => ApiError.Api { detail: d },
+        .Network { detail: d } => ApiError.Network { detail: d },
+    }
+}
+
+fn api_get(move path: str, params: Vec<skylight_cli.api.Pair>, move token: str, what: str) -> str needs { http.Client } fails { ApiError } {
+    try {
+        skylight_cli.api.get_json(path, params, token, what)?
+    } catch {
+        e => fail map_api_err(e),
+    }
+}
+
+fn api_post(move w: skylight_cli.api.JsonWrite) -> str needs { http.Client } fails { ApiError } {
+    try {
+        skylight_cli.api.post_json(w)?
+    } catch {
+        e => fail map_api_err(e),
+    }
+}
+
+fn api_patch(move w: skylight_cli.api.JsonWrite) -> str needs { http.Client } fails { ApiError } {
+    try {
+        skylight_cli.api.patch_json(w)?
+    } catch {
+        e => fail map_api_err(e),
+    }
+}
+
+fn api_delete(move path: str, move token: str, what: str) -> str needs { http.Client } fails { ApiError } {
+    try {
+        skylight_cli.api.delete_json(path, token, what)?
+    } catch {
+        e => fail map_api_err(e),
+    }
+}
+
+/// A bare identifier only: empty strings, dot-prefixed relatives and any
+/// path/query/fragment machinery are refused before a URL is built, so an
+/// id can never aim a list write at another collection.
+fn checked_id(move id: str, what: str) -> str fails { ApiError } {
+    if id.len() == 0 {
+        fail ApiError.Api { detail: "${what} needs a non-empty id" }
+    }
+    if id.starts_with(".") || id.contains("/") || id.contains("?") || id.contains("#") {
+        fail ApiError.Api { detail: "${what} got an id that is not a bare identifier" }
+    }
+    id
+}
+
+fn decode_doc<T: std.Json>(move text: str, what: str) -> T fails { ApiError } {
+    try {
+        std.json.decode<T>(text.clone())?
+    } catch {
+        std.json.Bad { .. } => fail ApiError.Api { detail: "non-JSON response while ${what} (${skylight_cli.signin.body_hint(text)})" },
+    }
+}
+
+fn no_data(what: str) -> ApiError {
+    ApiError.Api { detail: "${what} response has no data member" }
+}
+
+/// Lenient for listings: a resource without an id is skipped, missing
+/// attributes become empty strings (the frames module behaves the same).
+fn loose_list_row(move res: ListResource) -> Option<ListRow> {
+    let id = match res.id {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let attrs = (res.attributes ?? ListAttrs { label: .None, kind: .None, color: .None })
+    .Some(ListRow {
+        id: id,
+        label: (attrs.label ?? ""),
+        kind: (attrs.kind ?? ""),
+        color: (attrs.color ?? ""),
+    })
+}
+
+/// Strict for writes: the server must echo the resource with its id.
+fn strict_list_row(move res: ListResource, what: str) -> ListRow fails { ApiError } {
+    let id = match res.id {
+        .Some(v) => v,
+        .None => fail no_data(what),
+    }
+    let attrs = (res.attributes ?? ListAttrs { label: .None, kind: .None, color: .None })
+    ListRow {
+        id: id,
+        label: (attrs.label ?? ""),
+        kind: (attrs.kind ?? ""),
+        color: (attrs.color ?? ""),
+    }
+}
+
+fn loose_item_row(move res: ItemResource) -> Option<ItemRow> {
+    let id = match res.id {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let attrs = (res.attributes ?? ItemAttrs { label: .None, completed: .None })
+    .Some(ItemRow {
+        id: id,
+        label: (attrs.label ?? ""),
+        completed: (attrs.completed ?? false),
+    })
+}
+
+fn strict_item_row(move res: ItemResource, what: str) -> ItemRow fails { ApiError } {
+    let id = match res.id {
+        .Some(v) => v,
+        .None => fail no_data(what),
+    }
+    let attrs = (res.attributes ?? ItemAttrs { label: .None, completed: .None })
+    ItemRow {
+        id: id,
+        label: (attrs.label ?? ""),
+        completed: (attrs.completed ?? false),
+    }
+}
+
+/// Fetch the lists on a frame with a Bearer access token.
+pub fn get_lists(move token: str, move frame_id: str) -> Vec<ListRow> needs { http.Client } fails { ApiError } {
+    let what = "fetching the lists"
+    let fid = checked_id(frame_id, what)?
+    let text = api_get("/api/frames/${fid}/lists", [], token, what)?
+    let doc: ListsDoc = decode_doc(text, what)?
+    let rows = match doc.data {
+        .Some(r) => r,
+        .None => fail no_data(what),
+    }
+    let out: Vec<ListRow> = []
+    for i in 0..rows.len() {
+        let res = (rows.get_cloned(i) ?? ListResource { id: .None, attributes: .None })
+        match loose_list_row(res) {
+            .Some(row) => out.push(row),
+            .None => continue,
+        }
+    }
+    out
+}
+
+/// Fetch one list together with its items (`include=list_items`); the items
+/// come back in the JSON:API `included` member.
+pub fn get_list_items(move token: str, move frame_id: str, move list_id: str) -> Vec<ItemRow> needs { http.Client } fails { ApiError } {
+    let what = "fetching the list items"
+    let fid = checked_id(frame_id, what)?
+    let lid = checked_id(list_id, what)?
+    let params: Vec<skylight_cli.api.Pair> = [skylight_cli.api.Pair { name: "include", value: "list_items" }]
+    let text = api_get("/api/frames/${fid}/lists/${lid}", params, token, what)?
+    let doc: ListDetailDoc = decode_doc(text, what)?
+    let items = match doc.included {
+        .Some(v) => v,
+        .None => return [],
+    }
+    let out: Vec<ItemRow> = []
+    for i in 0..items.len() {
+        let res = (items.get_cloned(i) ?? ItemResource { id: .None, attributes: .None })
+        match loose_item_row(res) {
+            .Some(row) => out.push(row),
+            .None => continue,
+        }
+    }
+    out
+}
+
+/// Create a list. `kind` is `shopping` or `to_do`; `color` is a palette hex
+/// from /api/colors. The body is FLAT — an envelope reads as blank fields.
+pub fn create_list(move token: str, move frame_id: str, move label: str, move kind: str, move color: str) -> ListRow needs { http.Client } fails { ApiError } {
+    let what = "creating the list"
+    let fid = checked_id(frame_id, what)?
+    let body = std.json.encode(CreateListBody { label: label, kind: kind, color: color })
+    let text = api_post(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${fid}/lists",
+        token: token,
+        body: body,
+        what: what.clone(),
+    })?
+    let doc: SingleListDoc = decode_doc(text, what)?
+    let res = (doc.data ?? ListResource { id: .None, attributes: .None })
+    strict_list_row(res, what)?
+}
+
+/// Update a list's label / kind / color (flat body, same keys as create).
+pub fn update_list(move token: str, move frame_id: str, move list_id: str, move label: str, move kind: str, move color: str) -> ListRow needs { http.Client } fails { ApiError } {
+    let what = "updating the list"
+    let fid = checked_id(frame_id, what)?
+    let lid = checked_id(list_id, what)?
+    let body = std.json.encode(UpdateListBody { label: label, kind: kind, color: color })
+    let text = api_patch(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${fid}/lists/${lid}",
+        token: token,
+        body: body,
+        what: what.clone(),
+    })?
+    let doc: SingleListDoc = decode_doc(text, what)?
+    let res = (doc.data ?? ListResource { id: .None, attributes: .None })
+    strict_list_row(res, what)?
+}
+
+/// Delete a list. True means the server accepted the delete.
+pub fn delete_list(move token: str, move frame_id: str, move list_id: str) -> bool needs { http.Client } fails { ApiError } {
+    let what = "deleting the list"
+    let fid = checked_id(frame_id, what)?
+    let lid = checked_id(list_id, what)?
+    api_delete("/api/frames/${fid}/lists/${lid}", token, what)?
+    true
+}
+
+/// Append an item (flat `{"label": ...}` body) and return the stored row.
+pub fn add_list_item(move token: str, move frame_id: str, move list_id: str, move label: str) -> ItemRow needs { http.Client } fails { ApiError } {
+    let what = "adding the list item"
+    let fid = checked_id(frame_id, what)?
+    let lid = checked_id(list_id, what)?
+    let body = std.json.encode(AddItemBody { label: label })
+    let text = api_post(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${fid}/lists/${lid}/list_items",
+        token: token,
+        body: body,
+        what: what.clone(),
+    })?
+    let doc: SingleItemDoc = decode_doc(text, what)?
+    let res = (doc.data ?? ItemResource { id: .None, attributes: .None })
+    strict_item_row(res, what)?
+}
+
+/// Update an item's label and completed flag (flat body, wire attribute
+/// spelling is `completed`).
+pub fn update_list_item(move token: str, move frame_id: str, move list_id: str, move item_id: str, move label: str, move completed: bool) -> ItemRow needs { http.Client } fails { ApiError } {
+    let what = "updating the list item"
+    let fid = checked_id(frame_id, what)?
+    let lid = checked_id(list_id, what)?
+    let iid = checked_id(item_id, what)?
+    let body = std.json.encode(UpdateItemBody { label: label, completed: completed })
+    let text = api_patch(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${fid}/lists/${lid}/list_items/${iid}",
+        token: token,
+        body: body,
+        what: what.clone(),
+    })?
+    let doc: SingleItemDoc = decode_doc(text, what)?
+    let res = (doc.data ?? ItemResource { id: .None, attributes: .None })
+    strict_item_row(res, what)?
+}
+
+/// Delete an item from a list. True means the server accepted the delete.
+pub fn delete_list_item(move token: str, move frame_id: str, move list_id: str, move item_id: str) -> bool needs { http.Client } fails { ApiError } {
+    let what = "deleting the list item"
+    let fid = checked_id(frame_id, what)?
+    let lid = checked_id(list_id, what)?
+    let iid = checked_id(item_id, what)?
+    api_delete("/api/frames/${fid}/lists/${lid}/list_items/${iid}", token, what)?
+    true
+}

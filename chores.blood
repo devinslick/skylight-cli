@@ -1,0 +1,399 @@
+namespace skylight_cli.chores
+
+/// The chores domain: the date-windowed chores feed plus the write routes
+/// (fan-out create, edit, complete/uncomplete, delete). Wire shapes mirror the
+/// skylight-api Python client (`skylight_api/client.py`) exactly: the create
+/// body is flat with every key sent (nulls included), completions are PUTs on
+/// a dedicated sub-resource whose compact body drops absent optionals, and
+/// `update` is a PUT — not a PATCH — of only the fields the caller set.
+/// Errors come from the shared API layer (`skylight_cli.api.ApiError`): 401
+/// maps to `Auth` so the caller can run the refresh cascade and retry once;
+/// anything else is terminal. Bodies are described by class, never quoted.
+///
+/// Skylight spells a finished chore "complete" (never "completed"); the
+/// un-tick sets the same sub-resource back to "pending".
+pub const CHORE_STATUS_COMPLETE: str = "complete"
+pub const CHORE_STATUS_PENDING: str = "pending"
+
+/// One chore row as the CLI shows it. `id` is the record id the feed lists —
+/// a bare series id for plain chores, a composite `<series>-<date>[-<HHMM>]`
+/// id for recurring occurrences (completion always sends the bare series id).
+pub struct ChoreRow {
+    pub id: str
+    pub summary: str
+    /// The due date; `.None` is an undated (anytime) chore.
+    pub start: Option<str>
+    /// The family-member category ids the chore is assigned to.
+    pub assigned: Vec<str>
+    pub up_for_grabs: bool
+    /// True when the row carries any completion record.
+    pub completed: bool
+    /// The completion date (`completed_on`, else `completed_at` when the feed
+    /// only carries the timestamp).
+    pub completed_on: Option<str>
+}
+
+/// What a completion earned, from the response's `meta` (absent keys stay
+/// `.None`).
+pub struct CompletionResult {
+    pub reward_points: Option<i64>
+    pub milestones_achieved: Option<i64>
+}
+
+/// The flat fan-out create body, in the web app's exact key order — every key
+/// is sent, nulls included, and `status`/`reward_points`/`emoji_icon` are
+/// deliberately absent because the app never sends them on create.
+@derive(std.Json)
+struct CreateChore {
+    start: Option<str>
+    up_for_grabs: bool
+    routine: bool
+    start_time: Option<str>
+    recurrence_set: Option<str>
+    renewal_interval: Option<i64>
+    renewal_unit: Option<str>
+    recurring_until: Option<str>
+    summary: str
+    description: Option<str>
+    category_ids: Vec<str>
+}
+
+/// A partial edit of a chore's own fields (PUT body): only the fields the
+/// caller set are sent, so `.Some(false)` stays explicit and `.None` drops.
+/// Completion is not editable here — that's the completions sub-resource.
+@derive(std.Json)
+pub struct ChoreEdit {
+    @std.Json(omit_empty: true) pub summary: Option<str> = .None
+    @std.Json(omit_empty: true) pub description: Option<str> = .None
+    @std.Json(omit_empty: true) pub start: Option<str> = .None
+    @std.Json(omit_empty: true) pub start_time: Option<str> = .None
+    @std.Json(omit_empty: true) pub routine: Option<bool> = .None
+    @std.Json(omit_empty: true) pub up_for_grabs: Option<bool> = .None
+    @std.Json(omit_empty: true) pub recurrence_set: Option<str> = .None
+    @std.Json(omit_empty: true) pub renewal_interval: Option<i64> = .None
+    @std.Json(omit_empty: true) pub renewal_unit: Option<str> = .None
+    @std.Json(omit_empty: true) pub recurring_until: Option<str> = .None
+}
+
+/// The completions PUT body: compact — absent optionals are dropped (the
+/// status literal aside, this mirrors the Python `_compact` helper).
+@derive(std.Json)
+struct CompletionWrite {
+    status: str
+    @std.Json(omit_empty: true) instance_date: Option<str>
+    @std.Json(omit_empty: true) instance_time: Option<str>
+    @std.Json(omit_empty: true) completed_on: Option<str>
+    @std.Json(omit_empty: true) category_id: Option<str>
+}
+
+@derive(std.Json)
+struct ChoreAttrs {
+    summary: Option<str>
+    description: Option<str>
+    start: Option<str>
+    start_time: Option<str>
+    routine: Option<bool>
+    up_for_grabs: Option<bool>
+    completed_on: Option<str>
+    completed_at: Option<str>
+    category_ids: Option<Vec<str>>
+}
+
+@derive(std.Json)
+struct ChoreItem {
+    id: Option<str>
+    attributes: Option<ChoreAttrs>
+}
+
+@derive(std.Json)
+struct ChoresDoc {
+    data: Option<Vec<ChoreItem>>
+}
+
+@derive(std.Json)
+struct ChoreMeta {
+    reward_points: Option<i64>
+    milestones_achieved: Option<i64>
+}
+
+@derive(std.Json)
+struct CompletionDoc {
+    meta: Option<ChoreMeta>
+}
+
+fn add_str_header(move req: http.ClientRequest, name: str, value: str) -> http.ClientRequest fails { skylight_cli.api.ApiError } {
+    try {
+        req.with_header(name, value)?
+    } catch {
+        _ => fail skylight_cli.api.ApiError.Network { detail: "a constant request header was rejected" },
+    }
+}
+
+fn body_or_hint(resp: http.ClientResponse, what: str) -> str fails { skylight_cli.api.ApiError } {
+    let text = try {
+        resp.text()?
+    } catch {
+        _ => fail skylight_cli.api.ApiError.Network { detail: "${what}: reading the response body failed" },
+    }
+    if text.len() == 0 {
+        return ""
+    }
+    text
+}
+
+/// PUT a JSON document — the chore write verb Skylight actually uses (edit and
+/// the completions sub-resource are PUTs, not PATCHes). Same contract as
+/// `skylight_cli.api.post_json`: 2xx returns the raw text ("" for empty),
+/// 401 maps to `Auth`, other non-2xx to `Api`, transport to `Network`.
+fn put_json(move w: skylight_cli.api.JsonWrite) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let url = "${skylight_cli.api.API_BASE}${w.path}"
+    if !skylight_cli.origin_pin.is_allowed_signin_target(url) {
+        fail skylight_cli.api.ApiError.Api { detail: "the endpoint is not the pinned host" }
+    }
+    let base = http.ClientRequest.put(url).with_bytes_body(std.bytes.of_str(w.body))
+    let req = add_str_header(base, "Authorization", "Bearer ${w.token}")?
+    let with_ct = add_str_header(req, "Content-Type", "application/json")?
+    let with_accept = add_str_header(with_ct, "Accept", "application/json")?
+    let with_ua = add_str_header(with_accept, "User-Agent", "skylight-cli/${skylight_cli.VERSION}")?
+    let resp = try {
+        http.Client.execute(with_ua)?
+    } catch {
+        e => fail skylight_cli.api.ApiError.Network { detail: "${w.what} failed: ${std.text.show(e)}" },
+    }
+    if resp.status == 401u16 {
+        fail skylight_cli.api.ApiError.Auth { detail: "the access token was rejected (401) — refresh the tokens" }
+    }
+    if resp.status >= 200u16 && resp.status <= 299u16 {
+        return body_or_hint(resp, w.what)?
+    }
+    let text = body_or_hint(resp, w.what)?
+    fail skylight_cli.api.ApiError.Api { detail: "${w.what} failed with HTTP ${resp.status}: ${skylight_cli.signin.body_hint(text)}" }
+}
+
+/// An id may only be `[A-Za-z0-9_-]+`: the paths are built as strings, and a
+/// crafted id like `../chores/1` could otherwise steer a request at another
+/// frame's records (the same guard the Python client enforces with `_id`).
+fn id_safe(move v: str) -> bool {
+    if v.len() == 0 {
+        return false
+    }
+    for i in 0..v.len() {
+        let b = v.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+fn guard_id(move id: str, what: str) fails { skylight_cli.api.ApiError } {
+    if !id_safe(id.clone()) {
+        fail skylight_cli.api.ApiError.Api { detail: "refusing to build the request: ${what} \"${id}\" is not a plain id segment" }
+    }
+}
+
+/// Chores on a frame inside the `[after, before)` date window (both
+/// `YYYY-MM-DD`). `include_late` and `include_up_for_grabs` mirror the web
+/// app, which always asks for them — without them late chores go unflagged
+/// and unclaimed chores are missing from the feed entirely.
+pub fn get_chores(move token: str, move frame_id: str, move after: str, move before: str) -> Vec<ChoreRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/chores"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = []
+    params.push(skylight_cli.api.Pair { name: "after", value: after })
+    params.push(skylight_cli.api.Pair { name: "before", value: before })
+    params.push(skylight_cli.api.Pair { name: "include_late", value: "true" })
+    params.push(skylight_cli.api.Pair { name: "include_up_for_grabs", value: "true" })
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    let doc = try {
+        std.json.decode<ChoresDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON chores response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r,
+        .None => fail skylight_cli.api.ApiError.Api { detail: "chores response has no data member" },
+    }
+    let out: Vec<ChoreRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? ChoreItem { id: .None, attributes: .None })
+        let cid = match item.id {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let attrs = (item.attributes ?? ChoreAttrs {
+            summary: .None
+            description: .None
+            start: .None
+            start_time: .None
+            routine: .None
+            up_for_grabs: .None
+            completed_on: .None
+            completed_at: .None
+            category_ids: .None
+        })
+        let done_on = match attrs.completed_on {
+            .Some(v) => Option.Some(v),
+            .None => attrs.completed_at,
+        }
+        out.push(ChoreRow {
+            id: cid
+            summary: (attrs.summary ?? "")
+            start: attrs.start
+            assigned: (attrs.category_ids ?? [])
+            up_for_grabs: (attrs.up_for_grabs ?? false)
+            completed: done_on is .Some(_)
+            completed_on: done_on
+        })
+    }
+    out
+}
+
+/// Create a chore for each of `category_ids` (Skylight has no singular
+/// chore-create route: `create_multiple` fans one chore out per assigned
+/// family member). `start = .None` creates an undated chore. Returns the raw
+/// response document.
+pub fn create_chores(
+    move token: str,
+    move frame_id: str,
+    move summary: str,
+    move start: Option<str>,
+    move category_ids: Vec<str>,
+    move description: Option<str> = .None,
+    move start_time: Option<str> = .None,
+    move routine: bool = false,
+    move up_for_grabs: bool = false,
+    move recurrence_set: Option<str> = .None,
+    move recurring_until: Option<str> = .None,
+    move renewal_interval: Option<i64> = .None,
+    move renewal_unit: Option<str> = .None,
+) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/chores/create_multiple"
+    let body = std.json.encode<CreateChore>(CreateChore {
+        start: start
+        up_for_grabs: up_for_grabs
+        routine: routine
+        start_time: start_time
+        recurrence_set: recurrence_set
+        renewal_interval: renewal_interval
+        renewal_unit: renewal_unit
+        recurring_until: recurring_until
+        summary: summary
+        description: description
+        category_ids: category_ids
+    })
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "POST ${path}"
+    })?
+}
+
+/// Partial edit of a chore's own fields (summary, start, …) — only the set
+/// fields of `edit` go out. Cannot change completion; use complete/uncomplete.
+/// Returns the raw response document.
+pub fn update_chore(move token: str, move frame_id: str, move chore_id: str, move edit: ChoreEdit) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(chore_id.clone(), "the chore id")?
+    let path = "/api/frames/${frame_id}/chores/${chore_id}"
+    let body = std.json.encode<ChoreEdit>(edit)
+    put_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "PUT ${path}"
+    })?
+}
+
+/// Tick a chore off, crediting its reward points. `completed_on`
+/// (`YYYY-MM-DD`) records when it was ticked and is never defaulted from the
+/// clock — only the caller knows the frame's local date. `chore_id` is the
+/// *series* id: the bare number, never the composite `<series>-<date>[-<HHMM>]`
+/// id a recurring occurrence is listed under. `instance_date`/`instance_time`
+/// go only with composite occurrence ids (a timed chore without its
+/// `instance_time` is answered `422 instance_time can't be blank`);
+/// `category_id` credits an explicitly selected family member.
+pub fn complete_chore(
+    move token: str,
+    move frame_id: str,
+    move chore_id: str,
+    move completed_on: str,
+    move instance_date: Option<str> = .None,
+    move instance_time: Option<str> = .None,
+    move category_id: Option<str> = .None,
+) -> CompletionResult needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(chore_id.clone(), "the chore id")?
+    let path = "/api/frames/${frame_id}/chores/${chore_id}/completions"
+    let what = "PUT ${path}"
+    let body = std.json.encode<CompletionWrite>(CompletionWrite {
+        status: CHORE_STATUS_COMPLETE
+        instance_date: instance_date
+        instance_time: instance_time
+        completed_on: .Some(completed_on)
+        category_id: category_id
+    })
+    let text = put_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: what
+    })?
+    let doc = try {
+        std.json.decode<CompletionDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON completions response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let meta = (doc.meta ?? ChoreMeta { reward_points: .None, milestones_achieved: .None })
+    CompletionResult {
+        reward_points: meta.reward_points
+        milestones_achieved: meta.milestones_achieved
+    }
+}
+
+/// Un-tick a chore — the same PUT on the completions sub-resource, set back to
+/// `pending` with no `completed_on`. Not a DELETE: the endpoint sets a state
+/// rather than removing a record. `instance_date`/`instance_time` follow the
+/// same rules as completing, and an on-demand chore acquires its instance
+/// date *by being completed*, so un-ticking it passes that date back. Returns
+/// the raw response document.
+pub fn uncomplete_chore(
+    move token: str,
+    move frame_id: str,
+    move chore_id: str,
+    move instance_date: Option<str> = .None,
+    move instance_time: Option<str> = .None,
+) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(chore_id.clone(), "the chore id")?
+    let path = "/api/frames/${frame_id}/chores/${chore_id}/completions"
+    let what = "PUT ${path}"
+    let body = std.json.encode<CompletionWrite>(CompletionWrite {
+        status: CHORE_STATUS_PENDING
+        instance_date: instance_date
+        instance_time: instance_time
+        completed_on: .None
+        category_id: .None
+    })
+    put_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: what
+    })?
+}
+
+/// Delete a chore outright — the only way to remove an up-for-grabs chore,
+/// since it has no assignee and so never appears in a per-member todo list.
+/// Returns the raw response text ("" for the usual empty body).
+pub fn delete_chore(move token: str, move frame_id: str, move chore_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(chore_id.clone(), "the chore id")?
+    let path = "/api/frames/${frame_id}/chores/${chore_id}"
+    let what = "DELETE ${path}"
+    skylight_cli.api.delete_json(path, token, what)?
+}

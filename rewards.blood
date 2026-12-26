@@ -1,0 +1,770 @@
+namespace skylight_cli.rewards
+
+// The rewards + task box domain: per-member star balances, reward CRUD with
+// redeem/unredeem, and the frame's task box. Wire shapes mirror the
+// reference library (`skylight_api.client`, reward_points / rewards /
+// task_box sections) key for key; 401 maps to `Auth` (the caller refreshes
+// and retries), non-2xx and unusable bodies map to `Api`, transport maps to
+// `Network` — all via the shared `skylight_cli.api` layer.
+
+/// One member's star balance. `points` is `None` only when the response
+/// named the member but carried no balance at all — a legitimate 0 must
+/// survive (the integration fixed exactly that falsy-zero bug).
+pub struct PointsRow {
+    pub category_id: str
+    pub points: Option<i64>
+}
+
+/// One reward record. Skylight duplicates a reward once per family member,
+/// so the same name can appear on several rows with different `category_id`s.
+pub struct RewardRow {
+    pub id: str
+    pub name: str
+    pub point_value: i64
+    pub description: str
+    pub emoji_icon: str
+    pub redeemed_at: Option<str>
+    pub respawn_on_redemption: bool
+    pub category_id: str
+}
+
+/// One task box item: an unscheduled chore template the frame assigns to a
+/// day later.
+pub struct TaskBoxRow {
+    pub id: str
+    pub summary: str
+    pub emoji_icon: str
+    pub routine: bool
+    pub reward_points: Option<i64>
+}
+
+/// The fields a reward update may change — only the present keys go on the
+/// wire, mirroring the reference library's `attributes` dict semantics.
+pub struct RewardPatch {
+    pub name: Option<str>
+    pub point_value: Option<i64>
+    pub description: Option<str>
+    pub emoji_icon: Option<str>
+    pub respawn_on_redemption: Option<bool>
+    pub category_ids: Option<Vec<str>>
+}
+
+// ── Response documents (tolerant decode: every field optional) ──
+
+@derive(std.Json)
+struct RelNode {
+    id: Option<str>
+}
+
+@derive(std.Json)
+struct CategoryRel {
+    data: Option<RelNode>
+}
+
+@derive(std.Json)
+struct CategoriesRel {
+    data: Option<Vec<RelNode>>
+}
+
+@derive(std.Json)
+struct RewardAttrs {
+    name: Option<str>
+    point_value: Option<i64>
+    description: Option<str>
+    emoji_icon: Option<str>
+    redeemed_at: Option<str>
+    respawn_on_redemption: Option<bool>
+}
+
+@derive(std.Json)
+struct RewardRels {
+    category: Option<CategoryRel>
+    categories: Option<CategoriesRel>
+}
+
+@derive(std.Json)
+struct RewardItem {
+    id: Option<str>
+    attributes: Option<RewardAttrs>
+    relationships: Option<RewardRels>
+}
+
+@derive(std.Json)
+struct RewardsDoc {
+    data: Option<Vec<RewardItem>>
+}
+
+@derive(std.Json)
+struct OneRewardDoc {
+    data: Option<RewardItem>
+}
+
+@derive(std.Json, Copy)
+struct PointsAttrs {
+    points: Option<i64>
+}
+
+@derive(std.Json)
+struct PointsRels {
+    category: Option<CategoryRel>
+}
+
+/// Points rows arrive in two shapes: a flat member entry
+/// (`category_id` + `current_point_balance`/`balance`) or a JSON:API entry
+/// (`attributes.points` + `relationships.category.data.id`). One struct
+/// decodes both; missing members decode as `.None`.
+@derive(std.Json)
+struct PointsItem {
+    category_id: Option<str>
+    current_point_balance: Option<i64>
+    balance: Option<i64>
+    attributes: Option<PointsAttrs>
+    relationships: Option<PointsRels>
+}
+
+@derive(std.Json)
+struct PointsDoc {
+    data: Option<Vec<PointsItem>>
+}
+
+@derive(std.Json)
+struct TaskBoxAttrs {
+    summary: Option<str>
+    emoji_icon: Option<str>
+    routine: Option<bool>
+    reward_points: Option<i64>
+}
+
+@derive(std.Json)
+struct TaskBoxItem {
+    id: Option<str>
+    attributes: Option<TaskBoxAttrs>
+}
+
+@derive(std.Json)
+struct TaskBoxDoc {
+    data: Option<Vec<TaskBoxItem>>
+}
+
+@derive(std.Json)
+struct OneTaskBoxDoc {
+    data: Option<TaskBoxItem>
+}
+
+// ── Small builders ──
+
+fn finish(out: std.bytes.Bytes) -> str {
+    let text = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    text
+}
+
+fn hex_nibble(n: u8) -> u8 {
+    if n < 10 {
+        48 + n
+    } else {
+        87 + n
+    }
+}
+
+/// Escape a string for a JSON document: quotes, backslashes and control
+/// bytes; everything else (multi-byte UTF-8 emoji included) passes through
+/// raw, which is legal JSON.
+fn json_escape(s: str) -> str {
+    let raw = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if b == 34 {
+            out.push_str("\\\"")
+            continue
+        }
+        if b == 92 {
+            out.push_str("\\\\")
+            continue
+        }
+        if b < 32 {
+            out.push_str("\\u00")
+            out.push_byte(hex_nibble(b / 16))
+            out.push_byte(hex_nibble(b - (b / 16) * 16))
+            continue
+        }
+        out.push_byte(b)
+    }
+    finish(out)
+}
+
+fn quoted(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(34)
+    out.push_str(json_escape(s))
+    out.push_byte(34)
+    finish(out)
+}
+
+// ── Path guard ──
+
+/// Ids are opaque tokens of letters, digits, `-` and `_`. Refusing anything
+/// else BEFORE any request: the path is built as a string, so an id of
+/// `../things` interpolated into `/api/frames/{id}/...` would walk out of the
+/// resource — the same guard the reference library applies at every call site.
+fn id_safe(s: str) -> bool {
+    if s.len() == 0 {
+        return false
+    }
+    let raw = std.bytes.of_str(s)
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        let ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 95
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+fn refuse_id(s: str) -> skylight_cli.api.ApiError {
+    skylight_cli.api.ApiError.Api { detail: "refusing to build a request path with id \"${s}\": not an identifier" }
+}
+
+fn frame_path(frame_id: str, tail: str) -> str fails { skylight_cli.api.ApiError } {
+    if !id_safe(frame_id) {
+        fail refuse_id(frame_id)
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("/api/frames/")
+    out.push_str(frame_id)
+    out.push_str(tail)
+    finish(out)
+}
+
+fn reward_path(frame_id: str, reward_id: str, tail: str) -> str fails { skylight_cli.api.ApiError } {
+    if !id_safe(frame_id) {
+        fail refuse_id(frame_id)
+    }
+    if !id_safe(reward_id) {
+        fail refuse_id(reward_id)
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("/api/frames/")
+    out.push_str(frame_id)
+    out.push_str("/rewards/")
+    out.push_str(reward_id)
+    out.push_str(tail)
+    finish(out)
+}
+
+// ── Request bodies (payload keys mirror the reference client exactly) ──
+
+fn push_id_list(mut out: std.bytes.Bytes, category_ids: Vec<str>) {
+    out.push_byte(91)
+    let mut_first = true
+    for i in 0..category_ids.len() {
+        if !mut_first {
+            out.push_str(", ")
+        }
+        let c = (category_ids.get_cloned(i) ?? "")
+        out.push_str(quoted(c))
+        mut_first = false
+    }
+    out.push_byte(93)
+}
+
+/// The app's "Give stars" call: the members' category ids and a signed
+/// points delta. Taking stars away sends a negative number.
+fn build_adjust_body(category_ids: Vec<str>, points: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"category_ids\": ")
+    push_id_list(mut out, category_ids)
+    out.push_str(", \"points\": ")
+    out.push_i64(points)
+    out.push_byte(125)
+    finish(out)
+}
+
+/// Reward create is a FLAT body (wire-verified for the sibling endpoints and
+/// inferred flat for rewards): every key always present, `null` for the
+/// unset strings — exactly what the reference client's body dict serializes.
+fn build_reward_create_body(name: str, point_value: i64, description: Option<str>, emoji_icon: Option<str>, respawn_on_redemption: bool, category_ids: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"name\": ")
+    out.push_str(quoted(name))
+    out.push_str(", \"point_value\": ")
+    out.push_i64(point_value)
+    out.push_str(", \"description\": ")
+    if description is .Some(d) {
+        out.push_str(quoted(d))
+    } else {
+        out.push_str("null")
+    }
+    out.push_str(", \"emoji_icon\": ")
+    if emoji_icon is .Some(e) {
+        out.push_str(quoted(e))
+    } else {
+        out.push_str("null")
+    }
+    out.push_str(", \"respawn_on_redemption\": ")
+    if respawn_on_redemption {
+        out.push_str("true")
+    } else {
+        out.push_str("false")
+    }
+    out.push_str(", \"category_ids\": ")
+    push_id_list(mut out, category_ids)
+    out.push_byte(125)
+    finish(out)
+}
+
+/// Reward update is a flat PATCH too: only the present keys change.
+fn build_reward_update_body(move patch: RewardPatch) -> str {
+    let name = patch.name
+    let point_value = patch.point_value
+    let description = patch.description
+    let emoji_icon = patch.emoji_icon
+    let respawn = patch.respawn_on_redemption
+    let category_ids = patch.category_ids
+    let out = std.bytes.Bytes.new()
+    out.push_byte(123)
+    let mut_first = true
+    if name is .Some(n) {
+        out.push_str("\"name\": ")
+        out.push_str(quoted(n))
+        mut_first = false
+    }
+    if point_value is .Some(v) {
+        if !mut_first {
+            out.push_str(", ")
+        }
+        out.push_str("\"point_value\": ")
+        out.push_i64(v)
+        mut_first = false
+    }
+    if description is .Some(d) {
+        if !mut_first {
+            out.push_str(", ")
+        }
+        out.push_str("\"description\": ")
+        out.push_str(quoted(d))
+        mut_first = false
+    }
+    if emoji_icon is .Some(e) {
+        if !mut_first {
+            out.push_str(", ")
+        }
+        out.push_str("\"emoji_icon\": ")
+        out.push_str(quoted(e))
+        mut_first = false
+    }
+    if respawn is .Some(r) {
+        if !mut_first {
+            out.push_str(", ")
+        }
+        out.push_str("\"respawn_on_redemption\": ")
+        if r {
+            out.push_str("true")
+        } else {
+            out.push_str("false")
+        }
+        mut_first = false
+    }
+    if category_ids is .Some(ids) {
+        if !mut_first {
+            out.push_str(", ")
+        }
+        out.push_str("\"category_ids\": ")
+        push_id_list(mut out, ids)
+        mut_first = false
+    }
+    out.push_byte(125)
+    finish(out)
+}
+
+/// `_compact` semantics: the API rejects explicit nulls here, so the key
+/// only appears when the member is given.
+fn build_redeem_body(category_id: Option<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    if category_id is .Some(c) {
+        out.push_str("{\"category_id\": ")
+        out.push_str(quoted(c))
+        out.push_byte(125)
+    } else {
+        out.push_byte(123)
+        out.push_byte(125)
+    }
+    finish(out)
+}
+
+/// Task box items are the one remaining JSON:API envelope caller (unverified
+/// on the wire — the reference docstring says so): all four attribute keys
+/// always present, `null` for unset strings and points.
+fn build_task_box_body(summary: str, emoji_icon: Option<str>, routine: bool, reward_points: Option<i64>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"data\": {\"type\": \"task_box_item\", \"attributes\": {\"summary\": ")
+    out.push_str(quoted(summary))
+    out.push_str(", \"emoji_icon\": ")
+    if emoji_icon is .Some(e) {
+        out.push_str(quoted(e))
+    } else {
+        out.push_str("null")
+    }
+    out.push_str(", \"routine\": ")
+    if routine {
+        out.push_str("true")
+    } else {
+        out.push_str("false")
+    }
+    out.push_str(", \"reward_points\": ")
+    if reward_points is .Some(p) {
+        out.push_i64(p)
+    } else {
+        out.push_str("null")
+    }
+    out.push_str("}}}")
+    finish(out)
+}
+
+// ── Response parsing ──
+
+/// First present value — a legitimate 0 must not fall through.
+fn pick3(move a: Option<i64>, move b: Option<i64>, move c: Option<i64>) -> Option<i64> {
+    if a is .Some(v) {
+        return .Some(v)
+    }
+    if b is .Some(v) {
+        return .Some(v)
+    }
+    c
+}
+
+fn rel_only_category(move rels: PointsRels) -> Option<str> {
+    let one = (rels.category ?? CategoryRel { data: .None })
+    let node = (one.data ?? RelNode { id: .None })
+    node.id
+}
+
+/// A reward's owning member: the to-one `category` relationship, else the
+/// first of the legacy to-many `categories` list, else nothing.
+fn rel_category_id(move rels: RewardRels) -> Option<str> {
+    let one = (rels.category ?? CategoryRel { data: .None })
+    let node = (one.data ?? RelNode { id: .None })
+    if node.id is .Some(id) {
+        return .Some(id)
+    }
+    let many = (rels.categories ?? CategoriesRel { data: .None })
+    let list = (many.data ?? [])
+    if list.len() > 0 {
+        let first = (list.get_cloned(0) ?? RelNode { id: .None })
+        if first.id is .Some(id) {
+            return .Some(id)
+        }
+    }
+    .None
+}
+
+fn parse_points(text: str, what: str) -> Vec<PointsRow> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<PointsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    let out: Vec<PointsRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? PointsItem { category_id: .None, current_point_balance: .None, balance: .None, attributes: .None, relationships: .None })
+        let flat = item.category_id
+        let bal_a = item.current_point_balance
+        let bal_b = item.balance
+        let rels = (item.relationships ?? PointsRels { category: .None })
+        let attrs = (item.attributes ?? PointsAttrs { points: .None })
+        let cid: Option<str> = match flat {
+            .Some(c) => .Some(c)
+            .None => rel_only_category(rels)
+        }
+        let .Some(category_id) = cid else {
+            continue
+        }
+        out.push(PointsRow {
+            category_id: category_id
+            points: pick3(bal_a, bal_b, attrs.points)
+        })
+    }
+    out
+}
+
+fn reward_row(move item: RewardItem) -> Option<RewardRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let attrs = (item.attributes ?? RewardAttrs { name: .None, point_value: .None, description: .None, emoji_icon: .None, redeemed_at: .None, respawn_on_redemption: .None })
+    let rels = (item.relationships ?? RewardRels { category: .None, categories: .None })
+    let category_id = match rel_category_id(rels) {
+        .Some(c) => c
+        .None => ""
+    }
+    .Some(RewardRow {
+        id: id
+        name: (attrs.name ?? "")
+        point_value: (attrs.point_value ?? 0)
+        description: (attrs.description ?? "")
+        emoji_icon: (attrs.emoji_icon ?? "")
+        redeemed_at: attrs.redeemed_at
+        respawn_on_redemption: (attrs.respawn_on_redemption ?? false)
+        category_id: category_id
+    })
+}
+
+fn fallback_reward_row(fallback_id: str) -> RewardRow {
+    RewardRow {
+        id: fallback_id.clone()
+        name: ""
+        point_value: 0
+        description: ""
+        emoji_icon: ""
+        redeemed_at: .None
+        respawn_on_redemption: false
+        category_id: ""
+    }
+}
+
+fn parse_rewards(text: str, what: str) -> Vec<RewardRow> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<RewardsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    let out: Vec<RewardRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? RewardItem { id: .None, attributes: .None, relationships: .None })
+        let rid = item.id
+        let attrs = (item.attributes ?? RewardAttrs { name: .None, point_value: .None, description: .None, emoji_icon: .None, redeemed_at: .None, respawn_on_redemption: .None })
+        let rels = (item.relationships ?? RewardRels { category: .None, categories: .None })
+        let .Some(id) = rid else {
+            continue
+        }
+        let category_id = match rel_category_id(rels) {
+            .Some(c) => c
+            .None => ""
+        }
+        out.push(RewardRow {
+            id: id
+            name: (attrs.name ?? "")
+            point_value: (attrs.point_value ?? 0)
+            description: (attrs.description ?? "")
+            emoji_icon: (attrs.emoji_icon ?? "")
+            redeemed_at: attrs.redeemed_at
+            respawn_on_redemption: (attrs.respawn_on_redemption ?? false)
+            category_id: category_id
+        })
+    }
+    out
+}
+
+/// One echoed reward record (create / update / redeem / unredeem). When the
+/// echo carries no id, the row falls back to the id the caller named.
+fn parse_one_reward(text: str, what: str, fallback_id: str) -> RewardRow fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<OneRewardDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let item = match doc.data {
+        .Some(i) => i
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    match reward_row(item) {
+        .Some(r) => r
+        .None => fallback_reward_row(fallback_id)
+    }
+}
+
+fn task_box_row(move item: TaskBoxItem) -> Option<TaskBoxRow> {
+    let .Some(id) = item.id else {
+        return .None
+    }
+    let attrs = (item.attributes ?? TaskBoxAttrs { summary: .None, emoji_icon: .None, routine: .None, reward_points: .None })
+    .Some(TaskBoxRow {
+        id: id
+        summary: (attrs.summary ?? "")
+        emoji_icon: (attrs.emoji_icon ?? "")
+        routine: (attrs.routine ?? false)
+        reward_points: attrs.reward_points
+    })
+}
+
+fn fallback_task_box_row() -> TaskBoxRow {
+    TaskBoxRow {
+        id: ""
+        summary: ""
+        emoji_icon: ""
+        routine: false
+        reward_points: .None
+    }
+}
+
+fn parse_task_box(text: str, what: str) -> Vec<TaskBoxRow> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<TaskBoxDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = match doc.data {
+        .Some(r) => r
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    let out: Vec<TaskBoxRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? TaskBoxItem { id: .None, attributes: .None })
+        let tid = item.id
+        let attrs = (item.attributes ?? TaskBoxAttrs { summary: .None, emoji_icon: .None, routine: .None, reward_points: .None })
+        let .Some(id) = tid else {
+            continue
+        }
+        out.push(TaskBoxRow {
+            id: id
+            summary: (attrs.summary ?? "")
+            emoji_icon: (attrs.emoji_icon ?? "")
+            routine: (attrs.routine ?? false)
+            reward_points: attrs.reward_points
+        })
+    }
+    out
+}
+
+fn parse_one_task_box(text: str, what: str) -> TaskBoxRow fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<OneTaskBoxDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let item = match doc.data {
+        .Some(i) => i
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    match task_box_row(item) {
+        .Some(r) => r
+        .None => fallback_task_box_row()
+    }
+}
+
+// ── Public operations ──
+
+/// Star balances, one row per family member.
+pub fn get_reward_points(move token: str, frame_id: str) -> Vec<PointsRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = frame_path(frame_id, "/reward_points")?
+    let text = skylight_cli.api.get_json(path, [], token, "reward points fetch")?
+    parse_points(text, "reward points")?
+}
+
+/// Give (positive) or take away (negative) stars directly — the same call
+/// the app's "Give stars" sheet makes, applied to each named member. Taking
+/// stars away needs Calendar Plus on Skylight's side.
+pub fn adjust_reward_points(move token: str, frame_id: str, category_ids: Vec<str>, points: i64) -> Vec<PointsRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = frame_path(frame_id, "/reward_points")?
+    let body = build_adjust_body(category_ids, points)
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "adjust reward points"
+    })?
+    parse_points(text, "adjust reward points")?
+}
+
+/// Redeemable rewards, one record per family member per reward.
+pub fn get_rewards(move token: str, frame_id: str) -> Vec<RewardRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = frame_path(frame_id, "/rewards")?
+    let text = skylight_cli.api.get_json(path, [], token, "rewards fetch")?
+    parse_rewards(text, "rewards")?
+}
+
+/// Create a reward for each of `category_ids`. The wire shape is inferred
+/// flat (mirroring the reference client): if it 422s, capture the web app
+/// creating a reward and correct from that rather than guessing.
+pub fn create_reward(move token: str, frame_id: str, name: str, point_value: i64, description: Option<str>, emoji_icon: Option<str>, category_ids: Vec<str>, respawn_on_redemption: bool) -> RewardRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = frame_path(frame_id, "/rewards")?
+    let body = build_reward_create_body(name, point_value, description, emoji_icon, respawn_on_redemption, category_ids)
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "reward create"
+    })?
+    parse_one_reward(text, "reward create", "")?
+}
+
+/// Partial update of a reward (plain-JSON PATCH): only the present keys
+/// change.
+pub fn update_reward(move token: str, frame_id: str, reward_id: str, move patch: RewardPatch) -> RewardRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = reward_path(frame_id, reward_id, "")?
+    let body = build_reward_update_body(patch)
+    let text = skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "reward update"
+    })?
+    parse_one_reward(text, "reward update", reward_id)?
+}
+
+/// Delete a reward; true once the server answers 2xx.
+pub fn delete_reward(move token: str, frame_id: str, reward_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = reward_path(frame_id, reward_id, "")?
+    skylight_cli.api.delete_json(path, token, "reward delete")?
+    true
+}
+
+/// Spend points on a reward. `category_id` is the redeeming member.
+pub fn redeem_reward(move token: str, frame_id: str, reward_id: str, category_id: Option<str>) -> RewardRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = reward_path(frame_id, reward_id, "/redeem")?
+    let body = build_redeem_body(category_id)
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "reward redeem"
+    })?
+    parse_one_reward(text, "reward redeem", reward_id)?
+}
+
+/// Cancel a redemption and refund the points.
+pub fn unredeem_reward(move token: str, frame_id: str, reward_id: str) -> RewardRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = reward_path(frame_id, reward_id, "/unredeem")?
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: "{}"
+        what: "reward unredeem"
+    })?
+    parse_one_reward(text, "reward unredeem", reward_id)?
+}
+
+/// The frame's task box: unscheduled chore templates.
+pub fn get_task_box(move token: str, frame_id: str) -> Vec<TaskBoxRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = frame_path(frame_id, "/task_box/items")?
+    let text = skylight_cli.api.get_json(path, [], token, "task box fetch")?
+    parse_task_box(text, "task box")?
+}
+
+/// Add an unscheduled item to the frame's task box (JSON:API envelope —
+/// unverified on the wire; the reference docstring says so).
+pub fn create_task_box_item(move token: str, frame_id: str, summary: str, emoji_icon: Option<str>, routine: bool, reward_points: Option<i64>) -> TaskBoxRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = frame_path(frame_id, "/task_box/items")?
+    let body = build_task_box_body(summary, emoji_icon, routine, reward_points)
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "task box item create"
+    })?
+    parse_one_task_box(text, "task box item create")?
+}

@@ -1,0 +1,219 @@
+namespace skylight_cli.chores
+
+fn page_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+/// The feed shape: a completed occurrence under its composite id, an undated
+/// up-for-grabs chore, and a row completed with only a `completed_at`.
+fn chores_doc() -> str {
+    "{\"data\": [{\"id\": \"5-2026-10-06\", \"attributes\": {\"summary\": \"Take out trash\", \"start\": \"2026-10-06\", \"completed_on\": \"2026-10-06\", \"completed_at\": \"2026-10-06T18:22:04Z\", \"category_ids\": [\"77\"], \"description\": \"Weekly\", \"routine\": false}}, {\"id\": \"9\", \"attributes\": {\"summary\": \"Water the plants\", \"start\": null, \"up_for_grabs\": true}}, {\"id\": \"12\", \"attributes\": {\"summary\": \"Fold laundry\", \"start\": \"2026-10-07\", \"completed_at\": \"2026-10-07T09:00:00Z\"}}], \"meta\": {\"count\": 3}}"
+}
+
+fn create_reply() -> str {
+    "{\"data\": {\"id\": \"44\", \"attributes\": {\"summary\": \"Take out trash\", \"start\": \"2026-10-06\", \"category_ids\": [\"10\", \"20\"]}}}"
+}
+
+fn completions_reply() -> str {
+    "{\"meta\": {\"reward_points\": 5, \"milestones_achieved\": 1}}"
+}
+
+test "get_chores parses the feed into rows and always asks for late and up-for-grabs" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(chores_doc())))) } {
+        let rows = get_chores("at-token", "1", "2026-10-01", "2026-10-08")?
+        assert rows.len() == 3
+        let first = (rows.get_cloned(0) ?? ChoreRow { id: "", summary: "", start: .None, assigned: [], up_for_grabs: false, completed: false, completed_on: .None })
+        assert first.id == "5-2026-10-06"
+        assert first.summary == "Take out trash"
+        assert (first.start ?? "") == "2026-10-06"
+        assert first.completed
+        assert (first.completed_on ?? "") == "2026-10-06"
+        assert first.assigned.len() == 1
+        let second = (rows.get_cloned(1) ?? ChoreRow { id: "", summary: "", start: .None, assigned: [], up_for_grabs: false, completed: false, completed_on: .None })
+        assert second.id == "9"
+        assert second.summary == "Water the plants"
+        assert second.start is .None
+        assert second.up_for_grabs
+        assert !second.completed
+        let third = (rows.get_cloned(2) ?? ChoreRow { id: "", summary: "", start: .None, assigned: [], up_for_grabs: false, completed: false, completed_on: .None })
+        assert third.completed
+        assert (third.completed_on ?? "") == "2026-10-07T09:00:00Z"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Get
+        assert sent[0u64].url.contains("/api/frames/1/chores?")
+        assert sent[0u64].url.contains("after=2026-10-01")
+        assert sent[0u64].url.contains("before=2026-10-08")
+        assert sent[0u64].url.contains("include_late=true")
+        assert sent[0u64].url.contains("include_up_for_grabs=true")
+        assert sent[0u64].headers.get("Authorization") == .Some("Bearer at-token")
+    }
+}
+
+test "create_chores sends the flat fanout body with every key, nulls included" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(create_reply())))) } {
+        let out = create_chores("at-token", "1", "Take out trash", .Some("2026-10-06"), ["10", "20"])?
+        assert out.contains("\"id\": \"44\"")
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Post
+        assert sent[0u64].url.ends_with("/api/frames/1/chores/create_multiple")
+        let want = "{\"start\":\"2026-10-06\",\"up_for_grabs\":false,\"routine\":false,\"start_time\":null,\"recurrence_set\":null,\"renewal_interval\":null,\"renewal_unit\":null,\"recurring_until\":null,\"summary\":\"Take out trash\",\"description\":null,\"category_ids\":[\"10\",\"20\"]}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(want) }
+    }
+}
+
+test "an undated create sends a null start" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(create_reply())))) } {
+        create_chores("at-token", "1", "Water the plants", .None, ["10"])?
+        let sent = http.ClientStubCtrl.requests()
+        let want = "{\"start\":null,\"up_for_grabs\":false,\"routine\":false,\"start_time\":null,\"recurrence_set\":null,\"renewal_interval\":null,\"renewal_unit\":null,\"recurring_until\":null,\"summary\":\"Water the plants\",\"description\":null,\"category_ids\":[\"10\"]}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(want) }
+    }
+}
+
+test "complete_chore sends the compact body and reports what it earned" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(completions_reply())))) } {
+        let res = complete_chore("at-token", "1", "5", "2026-10-06")?
+        assert (res.reward_points ?? -1) == 5
+        assert (res.milestones_achieved ?? -1) == 1
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Put
+        assert sent[0u64].url.ends_with("/api/frames/1/chores/5/completions")
+        let want = "{\"status\":\"complete\",\"completed_on\":\"2026-10-06\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(want) }
+    }
+}
+
+test "a completed occurrence carries its instance date, time and credited member" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(completions_reply())))) } {
+        complete_chore("at-token", "1", "5", "2026-11-11", .Some("2026-11-11"), .Some("14:00"), .Some("77"))?
+        let sent = http.ClientStubCtrl.requests()
+        let want = "{\"status\":\"complete\",\"instance_date\":\"2026-11-11\",\"instance_time\":\"14:00\",\"completed_on\":\"2026-11-11\",\"category_id\":\"77\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(want) }
+    }
+}
+
+test "uncomplete_chore sends pending and nothing else unless an occurrence is named" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply("{}")))) } {
+        let out = uncomplete_chore("at-token", "1", "5")?
+        assert out == "{}"
+        uncomplete_chore("at-token", "1", "5", .Some("2026-11-11"), .Some("07:30"))?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 2
+        assert sent[0u64].method is .Put
+        assert sent[0u64].url.ends_with("/api/frames/1/chores/5/completions")
+        let bare = "{\"status\":\"pending\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(bare) }
+        let carried = "{\"status\":\"pending\",\"instance_date\":\"2026-11-11\",\"instance_time\":\"07:30\"}"
+        assert sent[1u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(carried) }
+    }
+}
+
+test "update_chore PUTs only the set fields, keeping an explicit false" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply("{}")))) } {
+        update_chore("at-token", "1", "5", ChoreEdit { summary: .Some("New name"), start: .Some("2026-10-07") })?
+        update_chore("at-token", "1", "5", ChoreEdit { routine: .Some(false) })?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 2
+        assert sent[0u64].method is .Put
+        assert sent[0u64].url.ends_with("/api/frames/1/chores/5")
+        let two = "{\"summary\":\"New name\",\"start\":\"2026-10-07\"}"
+        assert sent[0u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(two) }
+        let explicit_false = "{\"routine\":false}"
+        assert sent[1u64].body == http.ClientBody.Bytes { data: std.bytes.of_str(explicit_false) }
+    }
+}
+
+test "delete_chore sends a plain DELETE and reads the empty body as empty" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: 200u16 }))) } {
+        let out = delete_chore("at-token", "1", "9")?
+        assert out == ""
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0u64].method is .Delete
+        assert sent[0u64].url.ends_with("/api/frames/1/chores/9")
+        assert sent[0u64].body is .Empty
+    }
+}
+
+test "a 401 maps to the refresh-me Auth error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: 401u16 }))) } {
+        let auth = try {
+            get_chores("stale-token", "1", "2026-10-01", "2026-10-08")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert auth
+        let write_auth = try {
+            complete_chore("stale-token", "1", "5", "2026-10-06")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert write_auth
+    }
+}
+
+test "a non-json 200 is an Api error that describes the body" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply("<html>portal</html>")))) } {
+        let api = try {
+            get_chores("at-token", "1", "2026-10-01", "2026-10-08")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert api.contains("an HTML page")
+        assert !api.contains("portal")
+        let write_api = try {
+            complete_chore("at-token", "1", "5", "2026-10-06")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert write_api.contains("non-JSON")
+        assert !write_api.contains("portal")
+    }
+}
+
+test "a document without a data member is an Api error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply("{}")))) } {
+        let api = try {
+            get_chores("at-token", "1", "2026-10-01", "2026-10-08")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("no data member")
+    }
+}
+
+test "an id that is not a plain segment is refused before any request" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let api = try {
+            get_chores("at-token", "../chores/9", "2026-10-01", "2026-10-08")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("refusing")
+        let rm_api = try {
+            delete_chore("at-token", "1", "../frames/other/chores/9")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert rm_api.contains("refusing")
+        assert http.ClientStubCtrl.request_count() == 0
+    }
+}

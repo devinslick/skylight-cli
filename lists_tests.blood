@@ -1,0 +1,255 @@
+namespace skylight_cli.lists
+
+fn page_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+fn stub_replying(body: str) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(body)))
+}
+
+fn stub_status(status: u16) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: status }))
+}
+
+fn lists_doc() -> str {
+    "{\"data\": [{\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Groceries\", \"kind\": \"shopping\", \"color\": \"#A8D4D3\", \"created_at\": \"2026-12-15T10:00:00Z\"}}, {\"id\": \"l2\", \"type\": \"lists\", \"attributes\": {\"label\": \"Chores\", \"kind\": \"to_do\", \"color\": \"#F5C26B\"}}]}"
+}
+
+fn list_detail_doc() -> str {
+    "{\"data\": {\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Groceries\", \"kind\": \"shopping\", \"color\": \"#A8D4D3\"}}, \"included\": [{\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Milk\", \"completed\": false}}, {\"id\": \"i2\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Eggs\", \"completed\": true}}]}"
+}
+
+fn created_list_doc() -> str {
+    "{\"data\": {\"id\": \"l9\", \"type\": \"lists\", \"attributes\": {\"label\": \"Wishlist\", \"kind\": \"shopping\", \"color\": \"#B7D9B0\"}}}"
+}
+
+fn updated_list_doc() -> str {
+    "{\"data\": {\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Weekly shop\", \"kind\": \"shopping\", \"color\": \"#A8D4D3\"}}}"
+}
+
+fn created_item_doc() -> str {
+    "{\"data\": {\"id\": \"i9\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Bread\", \"completed\": false}}}"
+}
+
+fn updated_item_doc() -> str {
+    "{\"data\": {\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Oat milk\", \"completed\": true}}}"
+}
+
+test "list rows keep the label, kind and color and ignore unknown attributes" {
+    provide { http.Client.Stub(stub_replying(lists_doc())) } {
+        let rows = get_lists("at-token", "f1")?
+        assert rows.len() == 2
+        let first = (rows.get_cloned(0) ?? ListRow { id: "", label: "", kind: "", color: "" })
+        assert first.id == "l1"
+        assert first.label == "Groceries"
+        assert first.kind == "shopping"
+        assert first.color == "#A8D4D3"
+        let second = (rows.get_cloned(1) ?? ListRow { id: "", label: "", kind: "", color: "" })
+        assert second.id == "l2"
+        assert second.label == "Chores"
+        assert second.kind == "to_do"
+    }
+}
+
+test "an empty lists doc comes back as zero rows" {
+    provide { http.Client.Stub(stub_replying("{\"data\": []}")) } {
+        let rows = get_lists("at-token", "f1")?
+        assert rows.len() == 0
+    }
+}
+
+test "list items come back from the included member with their completed flags" {
+    provide { http.Client.Stub(stub_replying(list_detail_doc())) } {
+        let items = get_list_items("at-token", "f1", "l1")?
+        assert items.len() == 2
+        let first = (items.get_cloned(0) ?? ItemRow { id: "", label: "", completed: false })
+        assert first.id == "i1"
+        assert first.label == "Milk"
+        assert !first.completed
+        let second = (items.get_cloned(1) ?? ItemRow { id: "", label: "", completed: false })
+        assert second.id == "i2"
+        assert second.label == "Eggs"
+        assert second.completed
+    }
+}
+
+test "a list detail without included items is an empty item list" {
+    provide { http.Client.Stub(stub_replying("{\"data\": {\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Groceries\"}}}")) } {
+        let items = get_list_items("at-token", "f1", "l1")?
+        assert items.len() == 0
+    }
+}
+
+test "create_list returns the created list row" {
+    provide { http.Client.Stub(stub_replying(created_list_doc())) } {
+        let row = create_list("at-token", "f1", "Wishlist", "shopping", "#B7D9B0")?
+        assert row.id == "l9"
+        assert row.label == "Wishlist"
+        assert row.kind == "shopping"
+        assert row.color == "#B7D9B0"
+    }
+}
+
+test "update_list returns the updated list row" {
+    provide { http.Client.Stub(stub_replying(updated_list_doc())) } {
+        let row = update_list("at-token", "f1", "l1", "Weekly shop", "shopping", "#A8D4D3")?
+        assert row.id == "l1"
+        assert row.label == "Weekly shop"
+    }
+}
+
+test "add_list_item returns the stored item row" {
+    provide { http.Client.Stub(stub_replying(created_item_doc())) } {
+        let row = add_list_item("at-token", "f1", "l1", "Bread")?
+        assert row.id == "i9"
+        assert row.label == "Bread"
+        assert !row.completed
+    }
+}
+
+test "update_list_item returns the item row with its completed flag" {
+    provide { http.Client.Stub(stub_replying(updated_item_doc())) } {
+        let row = update_list_item("at-token", "f1", "l1", "i1", "Oat milk", true)?
+        assert row.id == "i1"
+        assert row.label == "Oat milk"
+        assert row.completed
+    }
+}
+
+test "deletes succeed without a body" {
+    provide { http.Client.Stub(stub_status(204u16)) } {
+        assert delete_list("at-token", "f1", "l1")?
+        assert delete_list_item("at-token", "f1", "l1", "i1")?
+    }
+}
+
+test "a 401 on the lists fetch maps to the refresh-me Auth error" {
+    provide { http.Client.Stub(stub_status(401u16)) } {
+        let auth = try {
+            get_lists("stale-token", "f1")?
+            false
+        } catch {
+            ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert auth
+    }
+}
+
+test "a 401 on a write maps to Auth too" {
+    provide { http.Client.Stub(stub_status(401u16)) } {
+        let auth = try {
+            create_list("stale-token", "f1", "Wishlist", "shopping", "#B7D9B0")?
+            false
+        } catch {
+            ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert auth
+        let del = try {
+            delete_list("stale-token", "f1", "l1")?
+            false
+        } catch {
+            ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert del
+    }
+}
+
+test "a non-json 200 on a read is an Api error that describes the body class" {
+    provide { http.Client.Stub(stub_replying("<html>portal</html>")) } {
+        let api = try {
+            get_lists("at-token", "f1")?
+            ""
+        } catch {
+            ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert api.contains("an HTML page")
+        assert !api.contains("portal")
+    }
+}
+
+test "a non-json 200 on a write is an Api error too" {
+    provide { http.Client.Stub(stub_replying("<html>portal</html>")) } {
+        let api = try {
+            add_list_item("at-token", "f1", "l1", "Bread")?
+            ""
+        } catch {
+            ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert !api.contains("portal")
+    }
+}
+
+test "a document without a data member is an Api error" {
+    provide { http.Client.Stub(stub_replying("{}")) } {
+        let api = try {
+            get_lists("at-token", "f1")?
+            ""
+        } catch {
+            ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("no data member")
+        let created = try {
+            create_list("at-token", "f1", "Wishlist", "shopping", "#B7D9B0")?
+            ""
+        } catch {
+            ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert created.contains("no data member")
+    }
+}
+
+test "ids that are not bare identifiers are refused before any request" {
+    provide { http.Client.Stub(stub_replying(created_list_doc())) } {
+        let refused = try {
+            delete_list("at-token", "f1", "../chores/1")?
+            false
+        } catch {
+            ApiError.Api { detail: d } => d.contains("bare identifier"),
+            _ => ?,
+        }
+        assert refused
+        let empty = try {
+            delete_list_item("at-token", "f1", "l1", "")?
+            false
+        } catch {
+            ApiError.Api { detail: d } => d.contains("non-empty id"),
+            _ => ?,
+        }
+        assert empty
+    }
+}
+
+test "list write bodies are flat and carry exactly the wire keys" {
+    let create_body = std.json.encode(CreateListBody { label: "Groceries", kind: "shopping", color: "#A8D4D3" })
+    assert create_body.contains("\"label\"")
+    assert create_body.contains("\"kind\"")
+    assert create_body.contains("\"color\"")
+    assert !create_body.contains("\"data\"")
+    assert !create_body.contains("\"attributes\"")
+    let back: CreateListBody = std.json.decode<CreateListBody>(create_body)?
+    assert back.label == "Groceries"
+    assert back.kind == "shopping"
+    assert back.color == "#A8D4D3"
+    let add_body = std.json.encode(AddItemBody { label: "Bread" })
+    assert add_body.contains("\"label\"")
+    assert !add_body.contains("\"completed\"")
+    assert !add_body.contains("\"quantity\"")
+    let item_body = std.json.encode(UpdateItemBody { label: "Oat milk", completed: true })
+    assert item_body.contains("\"label\"")
+    assert item_body.contains("\"completed\"")
+    let update_body = std.json.encode(UpdateListBody { label: "Weekly shop", kind: "to_do", color: "#F5C26B" })
+    assert update_body.contains("\"label\"")
+    assert update_body.contains("\"kind\"")
+    assert update_body.contains("\"color\"")
+    assert !update_body.contains("\"data\"")
+}

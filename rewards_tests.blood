@@ -1,0 +1,221 @@
+namespace skylight_cli.rewards
+
+fn page_reply(body: str) -> http.StubReply {
+    http.StubReply.Ok { status: 200u16, body: std.bytes.of_str(body) }
+}
+
+fn route(body: str) -> http.ClientStubConfig {
+    http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, page_reply(body)))
+}
+
+fn reward_doc() -> str {
+    "{\"data\": [{\"id\": \"3\", \"attributes\": {\"name\": \"Trampoline\", \"point_value\": 1000, \"emoji_icon\": \"star\", \"description\": \"Big air\", \"redeemed_at\": null, \"respawn_on_redemption\": false}, \"relationships\": {\"category\": {\"data\": {\"id\": \"12\", \"type\": \"category\"}}}}, {\"id\": \"2\", \"attributes\": {\"name\": \"Ice Cream\", \"point_value\": 10, \"emoji_icon\": \"cone\", \"description\": null, \"redeemed_at\": null, \"respawn_on_redemption\": true}, \"relationships\": {\"categories\": {\"data\": [{\"id\": \"11\", \"type\": \"category\"}]}}}]}"
+}
+
+fn points_doc() -> str {
+    "{\"data\": [{\"category_id\": \"11\", \"current_point_balance\": 0}, {\"attributes\": {\"points\": 5}, \"relationships\": {\"category\": {\"data\": {\"id\": \"12\"}}}}, {\"category_id\": \"13\", \"balance\": 3}, {\"current_point_balance\": 9}]}"
+}
+
+fn task_box_doc() -> str {
+    "{\"data\": [{\"id\": \"7\", \"attributes\": {\"summary\": \"Dishes\", \"emoji_icon\": null, \"routine\": true, \"reward_points\": 5}}, {\"id\": \"8\", \"attributes\": {\"summary\": \"Tidy\"}}]}"
+}
+
+fn one_reward_doc() -> str {
+    "{\"data\": {\"id\": \"9\", \"attributes\": {\"name\": \"Ice Cream\", \"point_value\": 10, \"description\": null, \"emoji_icon\": null, \"redeemed_at\": null, \"respawn_on_redemption\": true}, \"relationships\": {\"category\": {\"data\": {\"id\": \"11\", \"type\": \"category\"}}}}}"
+}
+
+test "rewards rows carry per-member category links" {
+    provide { http.Client.Stub(route(reward_doc())) } {
+        let rows = get_rewards("at-token", "1")?
+        assert rows.len() == 2
+        let first = (rows.get_cloned(0) ?? RewardRow { id: "", name: "", point_value: 0, description: "", emoji_icon: "", redeemed_at: .None, respawn_on_redemption: false, category_id: "" })
+        assert first.id == "3"
+        assert first.name == "Trampoline"
+        assert first.point_value == 1000
+        assert first.description == "Big air"
+        assert first.category_id == "12"
+        assert !first.respawn_on_redemption
+        let second = (rows.get_cloned(1) ?? RewardRow { id: "", name: "", point_value: 0, description: "", emoji_icon: "", redeemed_at: .None, respawn_on_redemption: false, category_id: "" })
+        assert second.id == "2"
+        assert second.name == "Ice Cream"
+        assert second.category_id == "11"
+        assert second.respawn_on_redemption
+    }
+}
+
+test "a zero star balance stays zero and envelope rows resolve their member" {
+    provide { http.Client.Stub(route(points_doc())) } {
+        let rows = get_reward_points("at-token", "1")?
+        assert rows.len() == 3
+        let flat = (rows.get_cloned(0) ?? PointsRow { category_id: "", points: .None })
+        assert flat.category_id == "11"
+        assert (flat.points ?? -1) == 0
+        let envelope = (rows.get_cloned(1) ?? PointsRow { category_id: "", points: .None })
+        assert envelope.category_id == "12"
+        assert (envelope.points ?? -1) == 5
+        let balance_key = (rows.get_cloned(2) ?? PointsRow { category_id: "", points: .None })
+        assert balance_key.category_id == "13"
+        assert (balance_key.points ?? -1) == 3
+    }
+}
+
+test "task box rows parse with defaults for absent fields" {
+    provide { http.Client.Stub(route(task_box_doc())) } {
+        let rows = get_task_box("at-token", "1")?
+        assert rows.len() == 2
+        let first = (rows.get_cloned(0) ?? TaskBoxRow { id: "", summary: "", emoji_icon: "", routine: false, reward_points: .None })
+        assert first.id == "7"
+        assert first.summary == "Dishes"
+        assert first.routine
+        assert (first.reward_points ?? -1) == 5
+        let second = (rows.get_cloned(1) ?? TaskBoxRow { id: "", summary: "", emoji_icon: "", routine: false, reward_points: .None })
+        assert second.id == "8"
+        assert second.summary == "Tidy"
+        assert !second.routine
+        if second.reward_points is .Some(_) {
+            assert false
+        }
+    }
+}
+
+test "a created reward echoes back as a row" {
+    provide { http.Client.Stub(route(one_reward_doc())) } {
+        let row = create_reward("at-token", "1", "Ice Cream", 10, .None, .None, ["11"], true)?
+        assert row.id == "9"
+        assert row.name == "Ice Cream"
+        assert row.point_value == 10
+        assert row.category_id == "11"
+        assert row.respawn_on_redemption
+    }
+}
+
+test "an update echo without fields falls back to the known reward id" {
+    provide { http.Client.Stub(route("{\"data\": {}}")) } {
+        let patch = RewardPatch {
+            name: .Some("Renamed")
+            point_value: .None
+            description: .None
+            emoji_icon: .None
+            respawn_on_redemption: .None
+            category_ids: .None
+        }
+        let row = update_reward("at-token", "1", "42", patch)?
+        assert row.id == "42"
+        assert row.name == ""
+    }
+}
+
+test "a delete that answers 2xx succeeds" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: 204u16 }))) } {
+        assert delete_reward("at-token", "1", "42")?
+    }
+}
+
+test "a 401 maps to the refresh-me Auth error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames" }, http.StubReply.Ok { status: 401u16 }))) } {
+        let auth = try {
+            get_reward_points("stale-token", "1")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => true,
+            _ => ?,
+        }
+        assert auth
+    }
+}
+
+test "a non-json 200 is an Api error that describes the body" {
+    provide { http.Client.Stub(route("<html>portal</html>")) } {
+        let api = try {
+            get_rewards("at-token", "1")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("non-JSON")
+        assert api.contains("an HTML page")
+        assert !api.contains("portal")
+    }
+}
+
+test "a document without a data member is an Api error" {
+    provide { http.Client.Stub(route("{}")) } {
+        let api = try {
+            get_task_box("at-token", "1")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert api.contains("no data member")
+    }
+}
+
+test "record ids are guarded before any request" {
+    provide { http.Client.Stub(route("{\"data\": []}")) } {
+        let detail = try {
+            get_rewards("at-token", "../things")?
+            ""
+        } catch {
+            skylight_cli.api.ApiError.Api { detail: d } => d,
+            _ => ?,
+        }
+        assert detail.contains("not an identifier")
+        let reward_detail = try {
+            delete_reward("at-token", "1", "a/b")?
+            false
+        } catch {
+            skylight_cli.api.ApiError.Api { .. } => true,
+            _ => ?,
+        }
+        assert reward_detail
+    }
+}
+
+test "the adjust body is the app's signed delta shape" {
+    std.test.assert_eq_str("adjust body", build_adjust_body(["77", "88"], -5), "{\"category_ids\": [\"77\", \"88\"], \"points\": -5}")
+}
+
+test "the create reward body carries every key with nulls for the unset strings" {
+    std.test.assert_eq_str("create body", build_reward_create_body("Ice Cream", 10, .None, .None, true, ["11"]), "{\"name\": \"Ice Cream\", \"point_value\": 10, \"description\": null, \"emoji_icon\": null, \"respawn_on_redemption\": true, \"category_ids\": [\"11\"]}")
+}
+
+test "the update body only carries the present keys" {
+    let full = RewardPatch {
+        name: .Some("Renamed")
+        point_value: .Some(25)
+        description: .None
+        emoji_icon: .None
+        respawn_on_redemption: .None
+        category_ids: .None
+    }
+    std.test.assert_eq_str("update body", build_reward_update_body(full), "{\"name\": \"Renamed\", \"point_value\": 25}")
+    let ids_only = RewardPatch {
+        name: .None
+        point_value: .None
+        description: .None
+        emoji_icon: .None
+        respawn_on_redemption: .None
+        category_ids: .Some(["6"])
+    }
+    std.test.assert_eq_str("update ids body", build_reward_update_body(ids_only), "{\"category_ids\": [\"6\"]}")
+    let empty = RewardPatch {
+        name: .None
+        point_value: .None
+        description: .None
+        emoji_icon: .None
+        respawn_on_redemption: .None
+        category_ids: .None
+    }
+    std.test.assert_eq_str("empty update body", build_reward_update_body(empty), "{}")
+}
+
+test "the redeem body compacts and unredeem stays empty" {
+    std.test.assert_eq_str("bare redeem", build_redeem_body(.None), "{}")
+    std.test.assert_eq_str("member redeem", build_redeem_body(.Some("9")), "{\"category_id\": \"9\"}")
+}
+
+test "the task box item body keeps the JSON:API envelope" {
+    std.test.assert_eq_str("task box body", build_task_box_body("Dishes", .None, false, .Some(5)), "{\"data\": {\"type\": \"task_box_item\", \"attributes\": {\"summary\": \"Dishes\", \"emoji_icon\": null, \"routine\": false, \"reward_points\": 5}}}")
+}
