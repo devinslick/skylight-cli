@@ -33,6 +33,11 @@ jobs:
       - name: Fetch dependencies
         run: blood pkg fetch
 
+      - name: skill text drift
+        run: |
+          python3 tools/gen_skill_text.py
+          git diff --exit-code skill_text.blood
+
       - name: check
         run: blood check
 

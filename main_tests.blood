@@ -1,0 +1,10 @@
+
+test "skill command surfaces every section" {
+    std.test.assert_msg(SKILL_MD.contains("# skylight-cli"), "SKILL_MD heading")
+    std.test.assert_msg(SKILL_MD.contains("## Quickstart"), "SKILL_MD quickstart")
+    std.test.assert_msg(AUTH_MD.contains("# Authentication & tokens"), "AUTH_MD heading")
+    std.test.assert_msg(READING_MD.contains("# Reading data"), "READING_MD heading")
+    std.test.assert_msg(WRITING_MD.contains("# Writing data"), "WRITING_MD heading")
+    std.test.assert_msg(TROUBLESHOOTING_MD.contains("# Troubleshooting"), "TROUBLESHOOTING_MD heading")
+    std.test.assert_msg(SKILL_MD.contains("skill auth"), "SKILL_MD mentions skill auth")
+}

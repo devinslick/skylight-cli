@@ -18,6 +18,15 @@ read the reference that matches the task:
 | Writing data (create/edit/delete, live-testing discipline) | [references/writing.md](references/writing.md) |
 | Something fails or behaves oddly | [references/troubleshooting.md](references/troubleshooting.md) |
 
+## The binary is self-documenting
+
+An agent that only has the release binary can read this skill from the
+binary itself: `skylight-cli skill` prints this document; `skylight-cli
+skill auth|reading|writing|troubleshooting` prints the matching reference;
+`skylight-cli skill --all` prints everything. The embedded text is
+generated from these files (tools/gen_skill_text.py) and a drift test
+keeps them in sync.
+
 ## Quickstart
 
 ```shell

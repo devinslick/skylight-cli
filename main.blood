@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.4.1"
+pub const VERSION: str = "0.4.2"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -296,7 +296,7 @@ fn is_verb(noun: str, verb: str) -> bool {
 
 /// Every top-level word, for unknown-command suggestions.
 fn top_words() -> Vec<str> {
-    ["login", "status", "frames", "version", "self-update", "help", "calendar", "lists", "chores", "points", "stars", "rewards", "taskbox", "meals", "recipes", "devices", "albums", "messages", "avatars", "colors"]
+    ["login", "status", "frames", "version", "self-update", "help", "skill", "calendar", "lists", "chores", "points", "stars", "rewards", "taskbox", "meals", "recipes", "devices", "albums", "messages", "avatars", "colors"]
 }
 
 /// Closest candidate for a mistyped word: a shared prefix wins, then any
@@ -3033,6 +3033,48 @@ fn colors_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.
 
 /// `self-update` — download the latest release binary for this platform
 /// from GitHub, verify its sha256, and atomically replace this command.
+/// `skylight-cli skill` — the embedded agent skill (SKILL.md), or one
+/// reference by short name; `--all` concatenates everything. An agent
+/// holding only the release binary can bootstrap itself from stdout.
+fn cmd_skill(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let ref = (arg_at(args, 1))
+    let want_all = has_flag(args, "--all")
+    if want_all {
+        say(move SKILL_MD)?
+        say("\n\n---\n\n")?
+        say(move AUTH_MD)?
+        say("\n\n---\n\n")?
+        say(move READING_MD)?
+        say("\n\n---\n\n")?
+        say(move WRITING_MD)?
+        say("\n\n---\n\n")?
+        say(move TROUBLESHOOTING_MD)?
+        return 0
+    }
+    if ref.len() == 0 || ref == "overview" {
+        say(move SKILL_MD)?
+        return 0
+    }
+    if ref == "auth" {
+        say(move AUTH_MD)?
+        return 0
+    }
+    if ref == "reading" {
+        say(move READING_MD)?
+        return 0
+    }
+    if ref == "writing" {
+        say(move WRITING_MD)?
+        return 0
+    }
+    if ref == "troubleshooting" {
+        say(move TROUBLESHOOTING_MD)?
+        return 0
+    }
+    say("unknown skill section '${ref}' — sections: overview, auth, reading, writing, troubleshooting (or --all)")?
+    1u8
+}
+
 fn cmd_self_update(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { std.sys.IoError } {
     if wants_help(args) {
         say(verb_synopsis("self-update", ""))?
@@ -3328,6 +3370,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     }
     if cmd == "help" {
         return cmd_help(args)?
+    }
+    if cmd == "skill" {
+        return cmd_skill(args)?
     }
     if cmd == "version" {
         std.sys.Stdio.write_out("skylight-cli ${VERSION}\n")?
@@ -3716,5 +3761,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.4.1"
+    assert VERSION == "0.4.2"
 }
