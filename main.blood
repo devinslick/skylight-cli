@@ -2885,7 +2885,7 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
         let want_thumbnail = has_flag(args, "--thumbnail")
         let .Some(st) = stored_tokens() else { return 1 }
         let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
-        let feed = op_messages_get(st, fid, "")?
+        let feed = op_messages_get(st, fid, skylight_cli.devices.MESSAGES_START.clone())?
         let url = skylight_cli.devices.message_asset_url(feed, mid.clone(), want_thumbnail)?
         let url = match url {
             .Some(u) => u
