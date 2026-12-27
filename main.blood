@@ -1454,6 +1454,31 @@ fn op_calendar_categories(st: skylight_cli.tokens.TokenStore, move fid: str, mov
 /// several frames print the id+name table and ask for one. The fetch runs
 /// through the refresh cascade.
 fn resolve_frame_id(st: skylight_cli.tokens.TokenStore, move explicit: Option<str>) -> str needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    // a bare numeric id needs no lookup — skip the frames round trip
+    let fast = match explicit {
+        .Some(v) => {
+            let digits_only = {
+                let b = std.bytes.of_str(v)
+                let mut_all = true
+                for k in 0..b.len() {
+                    let c = b[k]
+                    if c < 48 || c > 57 {
+                        mut_all = false
+                    }
+                }
+                mut_all
+            }
+            if v.len() > 0 && digits_only {
+                v.clone()
+            } else {
+                ""
+            }
+        }
+        .None => "",
+    }
+    if fast.len() > 0 {
+        return fast
+    }
     let rows = op_frames_fetch(st)?
     let refs = refs_from_frames(rows)
     match explicit {
@@ -2893,7 +2918,8 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
         }
         let .Some(st) = stored_tokens() else { return 1 }
         let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
-        let doc = op_message_get(st, fid, mid)?
+        let doc = op_message_get(st, fid, mid.clone())?
+        say("id: ${mid}")?
         render_doc(doc)?
         return 0
     }

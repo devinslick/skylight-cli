@@ -110,6 +110,8 @@ struct OneSittingDoc {
 @derive(std.Json)
 struct IncludedAttrs {
     name: Option<str>
+    /// the live key for a meal slot's display name (`attributes.label`)
+    label: Option<str>
     emoji_icon: Option<str>
     position: Option<i64>
     summary: Option<str>
@@ -126,6 +128,8 @@ struct IncludedRes {
 @derive(std.Json)
 struct CategoryAttrs {
     name: Option<str>
+    /// the live key for a meal slot's display name (`attributes.label`)
+    label: Option<str>
     emoji_icon: Option<str>
     position: Option<i64>
 }
@@ -255,10 +259,10 @@ fn loose_category_row(move item: CategoryItem) -> Option<MealCategoryRow> {
     let .Some(id) = item.id else {
         return .None
     }
-    let attrs = (item.attributes ?? CategoryAttrs { name: .None, emoji_icon: .None, position: .None })
+    let attrs = (item.attributes ?? CategoryAttrs { name: .None, label: .None, emoji_icon: .None, position: .None })
     .Some(MealCategoryRow {
         id: id
-        name: (attrs.name ?? "")
+        name: (attrs.label ?? (attrs.name ?? ""))
         emoji_icon: attrs.emoji_icon
         position: attrs.position
     })
@@ -283,14 +287,14 @@ fn included_category_row(move item: IncludedRes) -> Option<MealCategoryRow> {
         return .None
     }
     let kind = (item.type ?? "")
-    let attrs = (item.attributes ?? IncludedAttrs { name: .None, emoji_icon: .None, position: .None, summary: .None, description: .None })
-    let is_category = kind == "meal_category" || (kind.len() == 0 && attrs.name is .Some(_))
+    let attrs = (item.attributes ?? IncludedAttrs { name: .None, label: .None, emoji_icon: .None, position: .None, summary: .None, description: .None })
+    let is_category = kind == "meal_category" || (kind.len() == 0 && (attrs.label is .Some(_) || attrs.name is .Some(_)))
     if !is_category {
         return .None
     }
     .Some(MealCategoryRow {
         id: id
-        name: (attrs.name ?? "")
+        name: (attrs.label ?? (attrs.name ?? ""))
         emoji_icon: attrs.emoji_icon
         position: attrs.position
     })
@@ -301,7 +305,7 @@ fn included_recipe_row(move item: IncludedRes) -> Option<RecipeRow> {
         return .None
     }
     let kind = (item.type ?? "")
-    let attrs = (item.attributes ?? IncludedAttrs { name: .None, emoji_icon: .None, position: .None, summary: .None, description: .None })
+    let attrs = (item.attributes ?? IncludedAttrs { name: .None, label: .None, emoji_icon: .None, position: .None, summary: .None, description: .None })
     let is_recipe = kind == "meal_recipe" || (kind.len() == 0 && attrs.summary is .Some(_))
     if !is_recipe {
         return .None
