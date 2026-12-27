@@ -1,9 +1,9 @@
 # skylight-cli
 
 The [Skylight Calendar](https://www.ourskylight.com/) from your terminal —
-sign in with an email and password, answer the email verification challenge
-once, and read and write frames, calendar events, lists, chores, rewards,
-meals, recipes and devices.
+sign in once (email + password + an emailed code), then read and write
+calendar events, lists, chores, star points, rewards, the task box, meals,
+recipes and device settings. Tokens renew silently; no further emails.
 
 **Experimental.** Written in [Blood](https://github.com/anomalyco/blood)
 (pre-alpha, no stability before 1.0) and riding Blood's TLS stack, which is
@@ -15,68 +15,137 @@ new language.
 
 ## Status
 
-v0.3.2 — command surface at parity with the Python client across the
-non-media domains: calendar (events CRUD for a date range, source
-calendars, family members), lists and list items, chores (create, edit,
-complete/uncomplete, delete), rewards and star points (balances, adjust,
-rewards CRUD, redeem/unredeem), the task box, meals and recipes
-(sittings, categories, recipes CRUD, recipe to grocery list), and
-devices (get/patch/sleep, alarms) plus the social reads (albums,
-messages, avatars, colors). Media upload is out of scope for v1.
+v0.4.0 — the CLI surface is a noun-verb hierarchy at parity with the Python
+client across the non-media domains (calendar events CRUD, lists and items,
+chores with completions, star points and rewards, the task box, meals and
+recipes, device settings and alarms) plus image downloads
+(`messages download`, `avatars download`) and a verified self-updater.
+Media upload is out of scope for v1.
 
-A `self-update` command downloads the latest release for your
-platform from GitHub, verifies its sha256 against the published
-digest, and replaces the installed binary.
+## Installing & updating
 
-Sign-in is a one-time email verification: after `login`, an expiring
-access token is renewed automatically from the stored refresh token —
-no further prompts or emails. Every request is origin-pinned; tokens
-are persisted to the XDG state dir with user-only permissions and are
-never printed.
+Grab the binary for your platform from
+[Releases](https://github.com/devinslick/skylight-cli/releases)
+(linux-x64, macos-arm64, windows-x64 — each with a sha256 sidecar), or let
+the CLI do it:
+
+```shell
+skylight-cli self-update          # download latest + verify sha256 + replace
+skylight-cli self-update --force  # re-download even when versions match
+```
+
+The download is verified against the sha256 digest GitHub publishes with
+each release before anything is replaced.
 
 ## Usage
 
-```shell
-skylight-cli login                 # prompts for email + password (+ emailed code, once)
-skylight-cli status                # whether tokens are stored (never prints them)
-skylight-cli frames                # the frames on the account
+Sign in once — the emailed code is per device:
 
-skylight-cli calendar events 5377413 --from 2026-12-20 --to 2027-01-10 --tz America/Chicago
-skylight-cli calendar add 5377413 "Dentist" --start 2026-12-27T15:00:00 --end 2026-12-27T16:00:00
-skylight-cli lists 5377413         # lists, then: items <lid> / add / edit / rm
-skylight-cli chores 5377413 2026-12-01 2027-01-31
-skylight-cli points 5377413        # star balance per family member
-skylight-cli stars give 5377413 5 --member 20971109
-skylight-cli rewards 5377413       # then: reward-add / reward-redeem / ...
-skylight-cli taskbox 5377413
-skylight-cli meals 5377413 2026-12-20 2027-01-10
-skylight-cli recipes 5377413       # then: recipe-create --category <id> / recipe-to-list
-skylight-cli devices 5377413       # then: device / sleep / alarms / alarm
-skylight-cli version
+```shell
+skylight-cli login
 ```
 
-`skylight-cli` with no arguments prints the full grouped command list;
-every command prints a one-line usage hint when its arguments are
-missing or malformed. The frame id is the number `frames` prints.
+Then everything hangs off domain nouns. **No frame id needed**: the CLI
+finds your frame(s) automatically; `--frame <id-or-name>` overrides.
 
-Tokens live in `$XDG_STATE_HOME` (or `~/.local/state`)`/skylight-cli/tokens.json`,
-created with user-only permissions; `status` never prints them. Set
-`SKYLIGHT_TOKENS_FILE` to keep the store somewhere else — a Syncthing-shared
-path, for example, so several machines share one rotating token chain.
+```shell
+skylight-cli status                            # whether tokens are stored
+skylight-cli frames                            # the frames on the account
 
-## Building
+skylight-cli calendar events --from 2026-12-20 --to 2027-01-10 --tz America/Chicago
+skylight-cli calendar add "Dentist" --start 2026-12-27T15:00:00 --end 2026-12-27T16:00:00
+skylight-cli calendar edit <event-ref> --summary "Dentist (moved)"
+skylight-cli calendar delete <event-ref>
+skylight-cli calendar members                  # family members (assignment targets)
+skylight-cli calendar sources                  # connected calendars
 
-Requires the Blood toolchain (0.0.20 or newer):
+skylight-cli lists                             # the lists
+skylight-cli lists items grocery               # name fragments resolve — no ids to memorize
+skylight-cli lists add --label "Hardware store"
+skylight-cli lists items grocery add --label "2x4 studs"
+skylight-cli lists items grocery edit-item 240078369 --done true
+
+skylight-cli chores list --from 2026-12-01 --to 2027-01-31
+skylight-cli chores add "Trash" --start 2026-12-27 --category 20971109
+skylight-cli chores done <chore-id> --on 2026-12-27      # awards stars
+skylight-cli points                            # star balance per family member
+skylight-cli stars give 5 --member tabi        # name fragments work for members too
+
+skylight-cli rewards                           # the reward shop
+skylight-cli rewards add "Movie night" --points 20 --category 20971109
+skylight-cli rewards redeem <reward-id> --category 20971109
+skylight-cli taskbox                           # task box items
+
+skylight-cli meals --from 2026-11-01 --to 2026-11-02
+skylight-cli meals sit 2026-11-03 dinner --recipe 65284310
+skylight-cli recipes                           # the recipe box
+skylight-cli recipes to-list <recipe-id>       # ingredients → grocery list
+
+skylight-cli devices                           # the frames' devices
+skylight-cli devices set <id> --brightness 80
+skylight-cli devices sleep <id> off
+skylight-cli albums                            # photo albums (raw JSON)
+skylight-cli messages                          # the photo feed (raw JSON)
+skylight-cli messages download <message-id>    # fetch a photo's full-size image
+skylight-cli avatars download raccoon          # fetch an avatar image
+
+skylight-cli version
+skylight-cli self-update
+```
+
+Help is progressive — every level knows what comes next:
+
+- bare `skylight-cli` prints the nouns
+- `skylight-cli <noun>` prints that domain's verbs
+- `<noun> <verb>` with missing args prints that verb's synopsis
+- `--help`/`-h` at any depth does the same
+- `skylight-cli help` prints the full listing
+- unknown commands get a did-you-mean suggestion and exit non-zero
+
+## Tokens & multiple machines
+
+Tokens live at `$XDG_STATE_HOME` (or `~/.local/state`)
+`/skylight-cli/tokens.json`, created `0600`, never printed. The access
+token expires (~hourly) and is renewed silently from the rotating refresh
+token — sign in once per device.
+
+Two machines can also **share one token store** through a synced folder:
+
+```shell
+mkdir -p ~/.config/skylight-cli
+echo '/configs/shared-workstations/skylight-cli/tokens.json' \
+  > ~/.config/skylight-cli/tokens-path
+```
+
+(with `SKYLIGHT_TOKENS_FILE` as the env-var equivalent). A refresh on one
+machine rewrites the shared file; sync delivers the rotated chain to the
+other, so stale copies self-heal. Worst case after a collision is one
+`login` on the machine that lost the race.
+
+## For agents
+
+An agent-facing skill lives in this repo:
+**[skills/skylight-cli/SKILL.md](skills/skylight-cli/SKILL.md)** — it covers
+authentication and token handling, every read and write command with
+verified live examples, name-resolution rules, live-testing discipline
+(net-zero cycles), and the troubleshooting playbook (WAF behavior, business
+rule errors, update timing). Point agents at that skill before scripted use.
+
+## Building from source
+
+Requires the Blood toolchain (0.0.23 or newer):
 
 ```shell
 blood test      # inner loop
 blood check     # finish gate
 blood lint      # finish gate
-blood run       # prints usage
+blood build --emit exe --target linux-x64 -o skylight-cli
 ```
 
-Releases are cut by pushing a `v*` tag; CI builds linux-x64,
-macos-arm64 and windows-x64 binaries plus SHA256 checksums.
+Releases are cut by pushing a `v*` tag; CI builds linux-x64, macos-arm64
+and windows-x64 binaries plus SHA256 checksums. The publish step is
+retry-safe (re-uploads on re-runs); the windows leg is experimental and
+never blocks a release.
 
 ## License
 

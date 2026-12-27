@@ -1,0 +1,69 @@
+# Troubleshooting
+
+## Auth failures
+
+| Symptom | Meaning | Fix |
+|---|---|---|
+| `401` mid-command, then success | normal: the access token expired and was refreshed silently | none |
+| `not logged in — run skylight-cli login` | no token store at the resolved path | `login`, or fix `SKYLIGHT_TOKENS_FILE`/`tokens-path` |
+| `invalid_grant` / refresh 400/401, persists across machines | the rotating chain was consumed elsewhere | `login` again on THIS machine (one MFA email) |
+| works on desktop, fails on laptop right after a desktop session | shared-chain race; sync hasn't landed the rotated chain yet | wait for sync, retry; or one `login` per device for independence |
+
+The access token expires (~1 h). A single silent refresh per expiry is the
+designed flow.
+
+## HTTP-layer failures
+
+- **403 Forbidden on scripted requests** — Skylight's WAF fingerprint-blocks
+  generic user agents (python-urllib etc.) on some routes, intermittently.
+  Drive the `skylight-cli` binary itself; its requests pass.
+- **422 with a JSON `errors` body** — a business rule, verbatim truth:
+  - `Category ids is required.` → add `--category`
+  - `Category can't be blank` / `Kind is required` / `Color is required` →
+    fill the named field (`lists add` defaults these; `recipes add` requires
+    `--category`)
+  - `Not enough points to redeem reward.` → give stars first
+  - `instance_time can't be blank` → a timed chore needs `--instance-time`
+- **404 on `meals/recipes/...`** — the path is noun-specific; use the exact
+  verbs in the help, not guessed URLs.
+
+## Displayed-state quirks
+
+- **`currently_sleeping`** is the live state; **`sleep_mode_on`** is the
+  schedule flag. They differ — don't conflate (older versions rendered the
+  schedule flag in the sleep column).
+- **The currently displayed slideshow image is not exposed by the API.**
+  Nothing reports which photo is on screen; don't infer from the feed.
+- **Blank meal slot names** were a decode bug (slots key on
+  `attributes.label`) — fixed in v0.4.1+. Blank labels on a newer build mean
+  the API changed again, not a regression.
+
+## Update quirks
+
+- `self-update` says "already on the latest release" but behavior is stale →
+  the version string matches the latest tag while the binary is older (e.g.
+  after copying a binary between machines). Use `self-update --force`.
+- `--force` during an in-flight release publish may download the previous
+  release — wait for the GitHub release run to finish before rolling out.
+- Windows releases are unsigned (SmartScreen warns) and the windows CI leg
+  is experimental (`continue-on-error`): a red windows build never blocks a
+  release.
+
+## Shared-token setup
+
+Both machines pointing at one synced `tokens.json` is supported and
+verified (rotation converges through the sync). Failure signatures and
+fixes are in [auth.md](auth.md). Never symlink the tokens file into the
+synced tree — the atomic-rename replace breaks symlinks.
+
+## Diagnosing for real
+
+- `--help` at any level prints the current grammar without touching the API.
+- Failures print one human line and exit 1; success prints data and exits 0.
+  Scripts can rely on exit codes.
+- Raw document commands (`albums`, `messages`, `message show`, `avatars`,
+  `colors`, `devices show`) print the API's JSON verbatim — pipe through
+  `python3 -m json.tool` when reading by eye.
+- When the API's shape surprises you, fetch the same endpoint with
+  `messages show <id>` / `devices show` and compare against the decoder's
+  assumptions before patching.

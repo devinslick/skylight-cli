@@ -1,0 +1,100 @@
+# Writing data
+
+All writes are visible on the family's frame. Test with the **net-zero
+cycle** pattern: create → verify → delete, and leave the account exactly as
+found. Two live-API rules catch everyone:
+
+- `recipes add` **requires** `--category` (the API refuses categoryless
+  recipes with HTTP 400).
+- `chores add` and `rewards add` **fan out per family member** and require at
+  least one `--category <ref>` (empty category ids answer HTTP 422).
+
+## Calendar
+
+```shell
+skylight-cli calendar add "Dentist" --start 2026-12-27T15:00:00 --end 2026-12-27T16:00:00
+skylight-cli calendar add "Trip" --start 2026-12-27 --end 2026-12-29 --all-day
+skylight-cli calendar edit <event-ref> --summary "Dentist (moved)"
+skylight-cli calendar delete <event-ref>
+```
+
+`--start/--end` take ISO timestamps; `--all-day` drops the times. Recurring
+events (`--rrule`) pass through to the wire but are rarely needed.
+
+## Lists
+
+```shell
+skylight-cli lists add --label "Hardware store"          # kind defaults to shopping
+skylight-cli lists items grocery add --label "2x4 studs"
+skylight-cli lists items grocery edit-item 240078369 --done true
+skylight-cli lists items grocery rm 240078369
+skylight-cli lists delete 6515086
+```
+
+Known defect (unfixed): `edit-item --done` may silently drop the completed
+flag on some list kinds — verify with `lists items <ref>` after editing.
+
+## Chores
+
+```shell
+skylight-cli chores add "Trash" --start 2026-12-27 --category 20971109
+skylight-cli chores done <chore-id> --on 2026-12-27      # awards points
+skylight-cli chores undone <chore-id>                    # revokes the points
+skylight-cli chores edit <chore-id> --summary "New text"
+skylight-cli chores delete <chore-id>
+```
+
+`done`/`undone` move the member's star balance; the completion reply reports
+points earned. Chore ids are the composite ids shown by `chores list`.
+
+## Stars, rewards, task box
+
+```shell
+skylight-cli stars give 5 --member 20971109
+skylight-cli stars take 5 --member 20971109              # negative delta
+skylight-cli rewards add "Movie night" --points 20 --category 20971109
+skylight-cli rewards redeem <reward-id> --category 20971109
+skylight-cli rewards unredeem <reward-id>
+skylight-cli rewards delete <reward-id>
+skylight-cli taskbox add "Weed the garden" --points 3
+```
+
+`redeem` enforces the balance rule server-side: "Not enough points to redeem
+reward." is a legitimate refusal, not a bug. Take/give are symmetric — the
+balance returns to its starting value.
+
+## Meals & recipes
+
+```shell
+skylight-cli meals sit 2026-12-27 dinner --recipe 65284310
+skylight-cli recipes add "New recipe" --category <slot-id>
+skylight-cli recipes edit <recipe-id> --summary "Renamed"
+skylight-cli recipes delete <recipe-id>
+skylight-cli recipes to-list <recipe-id>                 # ingredients → grocery list
+```
+
+`meals sit` has no delete verb (the API doesn't expose one) — don't create
+test sittings you can't remove.
+
+## Downloads
+
+```shell
+skylight-cli messages download <message-id> [--thumbnail] [--out PATH]
+skylight-cli avatars download <name-fragment> [--out PATH]
+```
+
+Fetches the signed CDN url from the listing and writes the bytes. The signed
+urls are publicly fetchable — the download path carries no credentials.
+
+## Testing discipline for agents
+
+1. Reads are free — run them first to learn the live shapes.
+2. Writes: create → verify with the matching read → delete → verify gone.
+   Show the before/after in your report.
+3. `stars give`/`take` must be paired (net zero on balances).
+4. Never test against `devices sleep` (blanks the family's screen),
+   `messages delete` (destroys real photos), or `meal sit`/`taskbox add`
+   (no delete verbs exist — orphans).
+5. The API enforces business rules with 4xx + human messages ("Not enough
+   points to redeem reward.", "Category ids is required.") — surface them
+   verbatim; they're the truth, not errors to work around.
