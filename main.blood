@@ -1775,8 +1775,20 @@ fn render_meals_page(page: skylight_cli.meals.MealsPage) needs { std.sys.Stdio }
     say("sittings:")?
     for i in 0..page.sittings.len() {
         let r = (page.sittings.get_cloned(i) ?? skylight_cli.meals.MealSittingRow { id: "", date: .None, summary: .None, meal_category_id: .None, recipe_id: .None })
+        let slot = (r.meal_category_id ?? "")
+        let cat = ""
+        for j in 0..page.categories.len() {
+            let c = (page.categories.get_cloned(j) ?? skylight_cli.meals.MealCategoryRow { id: "", name: "", emoji_icon: .None, position: .None })
+            if c.id == slot {
+                cat = c.name
+            }
+        }
         let what = (r.summary ?? (r.date ?? "?"))
-        say("  ${r.id}  ${what}")?
+        if cat.len() > 0 {
+            say("  ${cat}  ${what}")?
+        } else {
+            say("  ${r.id}  ${what}")?
+        }
     }
     say("categories:")?
     for i in 0..page.categories.len() {
