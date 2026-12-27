@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.4.0"
+pub const VERSION: str = "0.4.1"
 
 // ── help: the three disclosure levels + the full wall ──
 
