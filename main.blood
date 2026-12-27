@@ -278,7 +278,7 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["show", "add", "edit", "delete", "to-list"]
     }
     if noun == "devices" {
-        return ["set", "sleep", "alarms", "alarm"]
+        return ["show", "set", "sleep", "alarms", "alarm"]
     }
     if noun == "messages" {
         return ["show", "download", "delete"]
@@ -2686,6 +2686,27 @@ fn devices_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
         let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
         let rows = op_devices_get(st, fid)?
         render_devices(rows)?
+        return 0
+    }
+    if verb == "show" {
+        let frag = optional_str(args, "--device") ?? (arg_at(args, 2))
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_devices_get(st, fid.clone())?
+        let did = if frag.len() > 0 {
+            let refs = refs_from_devices(rows)
+            match resolve_ref_or_fail(refs, frag, "device")? {
+                .Some(id) => id
+                .None => return 1,
+            }
+        } else {
+            match pick_device_id(st, fid.clone())? {
+                .Some(id) => id
+                .None => return 1,
+            }
+        }
+        let doc = skylight_cli.devices.get_device_raw(fid, did, st.access_token.clone())?
+        render_doc(doc)?
         return 0
     }
     if verb == "set" {

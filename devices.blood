@@ -649,3 +649,13 @@ pub fn download_asset(move url: str) -> std.Vec<u8> needs { http.Client } fails 
     }
     resp.body
 }
+
+/// The raw single-device document (the full settings surface: sleep
+/// schedule, nightlight, captions, blur, slideshow style — more than the
+/// typed listing carries).
+pub fn get_device_raw(move frame_id: str, move device_id: str, move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = checked_id(frame_id)?
+    let did = checked_id(device_id)?
+    let what = "GET /api/frames/${fid}/devices/${did}"
+    skylight_cli.api.get_json("/api/frames/${fid}/devices/${did}", [], token, what)?
+}
