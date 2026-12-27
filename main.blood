@@ -126,11 +126,13 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "" => "usage: skylight-cli messages [--page-token T]\n"
             "show" => "usage: skylight-cli messages show <message-id>\n"
             "delete" => "usage: skylight-cli messages delete <message-id>\n"
+            "download" => "usage: skylight-cli messages download <message-id> [--thumbnail] [--out PATH]\n"
             _ => "",
         }
     } else if noun == "avatars" {
         match verb {
-            "" => "usage: skylight-cli avatars\n"
+            "" => "usage: skylight-cli avatars\n  avatars download <name-fragment> [--out PATH]   download an avatar image\n"
+            "download" => "usage: skylight-cli avatars download <name-fragment> [--out PATH]\n"
             _ => "",
         }
     } else if noun == "colors" {
@@ -220,6 +222,8 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("messages", "show"))
     out.push_str(verb_synopsis("messages", "delete"))
     out.push_str(verb_synopsis("avatars", ""))
+    out.push_str(verb_synopsis("avatars", "download"))
+    out.push_str(verb_synopsis("messages", "download"))
     out.push_str(verb_synopsis("colors", ""))
     try {
         out.to_str()?
@@ -277,7 +281,10 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["set", "sleep", "alarms", "alarm"]
     }
     if noun == "messages" {
-        return ["show", "delete"]
+        return ["show", "download", "delete"]
+    }
+    if noun == "avatars" {
+        return ["download"]
     }
     []
 }
@@ -2869,6 +2876,30 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
         render_doc(doc)?
         return 0
     }
+    if verb == "download" {
+        let mid = arg_at(args, 2)
+        if mid.len() == 0 {
+            say(verb_synopsis("messages", "download"))?
+            return 1
+        }
+        let want_thumbnail = has_flag(args, "--thumbnail")
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let feed = op_messages_get(st, fid, "")?
+        let url = skylight_cli.devices.message_asset_url(feed, mid.clone(), want_thumbnail)?
+        let url = match url {
+            .Some(u) => u
+            .None => {
+                say("no message ${mid} on this page — it may sit on another page (messages --page-token)")?
+                return 1
+            }
+        }
+        let bytes = skylight_cli.devices.download_asset(url.clone())?
+        let out = (optional_str(args, "--out") ?? "message-${mid}.jpg")
+        std.sys.Fs.write(out.clone(), bytes)?
+        say("wrote ${std.text.show(bytes.len())} bytes to ${out}")?
+        return 0
+    }
     if verb == "delete" {
         let mid = arg_at(args, 2)
         if mid.len() == 0 {
@@ -2897,6 +2928,30 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
 
 fn avatars_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
+    if verb == "download" {
+        let query = arg_at(args, 2)
+        if query.len() == 0 {
+            say(verb_synopsis("avatars", "download"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let doc = op_avatars_get(st)?
+        let url = skylight_cli.devices.avatar_image_url(doc, query.clone())?
+        if url.len() == 0 {
+            say("that avatar has no image url")?
+            return 1
+        }
+        let bytes = skylight_cli.devices.download_asset(url.clone())?
+        let ext = if url.contains(".jpg") || url.contains(".jpeg") {
+            ".jpg"
+        } else {
+            ".png"
+        }
+        let out = (optional_str(args, "--out") ?? "${query}${ext}")
+        std.sys.Fs.write(out.clone(), bytes)?
+        say("wrote ${std.text.show(bytes.len())} bytes to ${out}")?
+        return 0
+    }
     if verb.len() > 0 && !verb.starts_with("-") {
         return unknown_verb("avatars", verb)?
     }

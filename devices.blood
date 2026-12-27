@@ -480,3 +480,167 @@ pub fn get_colors(move token: str) -> str needs { http.Client } fails { skylight
     let text = skylight_cli.api.get_json("/api/colors", [], token, what)?
     checked_doc(text, what)?
 }
+
+// ── downloads ──
+
+@derive(std.Json)
+struct MessageAssetAttrs {
+    asset_url: Option<str>
+    thumbnail_url: Option<str>
+}
+
+@derive(std.Json)
+struct MessageAssetRow {
+    id: Option<str>
+    attributes: Option<MessageAssetAttrs>
+}
+
+@derive(std.Json)
+struct MessageAssetDoc {
+    data: Option<Vec<MessageAssetRow>>
+}
+
+@derive(std.Json)
+pub struct AvatarImageRow {
+    pub name: Option<str>
+    pub image_url: Option<str>
+}
+
+@derive(std.Json)
+pub struct AvatarImageDoc {
+    pub data: Option<Vec<AvatarImageRow>>
+}
+
+fn download_host_allowed(url: str) -> bool {
+    url.contains("https://d31bkqsbdz9wty.cloudfront.net/")
+        || url.contains("https://skylight-frame-res.cloudinary.com/")
+}
+
+/// Extract the asset (or thumbnail) URL for one message id from a raw
+/// messages feed document. `.None` when the id is absent from the page.
+pub fn message_asset_url(text: str, id: str, want_thumbnail: bool) -> Option<str> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<MessageAssetDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON messages response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    for i in 0..rows.len() {
+        let row = (rows.get_cloned(i) ?? MessageAssetRow { id: .None, attributes: .None })
+        if (row.id ?? "") == id {
+            let attrs = (row.attributes ?? MessageAssetAttrs { asset_url: .None, thumbnail_url: .None })
+            if want_thumbnail {
+                return attrs.thumbnail_url
+            }
+            return attrs.asset_url
+        }
+    }
+    .None
+}
+
+/// The avatar image URL matching a name fragment (exact, then unique ci
+/// substring). Fails Config on ambiguity or no match.
+pub fn avatar_image_url(text: str, query: str) -> str fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<AvatarImageDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON avatars response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    let mut_hits: Vec<AvatarImageRow> = []
+    let none = AvatarImageRow { name: .None, image_url: .None }
+    let query_b = std.bytes.of_str(query)
+    for i in 0..rows.len() {
+        let row = (rows.get_cloned(i) ?? none)
+        let name = (row.name ?? "")
+        if name.len() == 0 {
+            continue
+        }
+        let hit = ci_contains(std.bytes.of_str(name), query_b)
+        if hit {
+            mut_hits.push(row.clone())
+        }
+    }
+    if mut_hits.len() == 1 {
+        let row = (mut_hits.get_cloned(0) ?? none)
+        return (row.image_url ?? "")
+    }
+    if mut_hits.len() == 0 {
+        fail skylight_cli.api.ApiError.Api { detail: "no avatar matching '${query}'" }
+    }
+    let names = std.bytes.Bytes.new()
+    for i in 0..mut_hits.len() {
+        let row = (mut_hits.get_cloned(i) ?? none)
+        names.push_str((row.name ?? ""))
+        names.push_str(", ")
+    }
+    let s = try {
+        names.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    fail skylight_cli.api.ApiError.Api { detail: "ambiguous avatar '${query}': ${s}" }
+}
+
+/// ASCII case-insensitive substring test (non-ASCII bytes compare exact).
+pub fn ci_contains(hay: [u8], needle: [u8]) -> bool {
+    let hay_b = hay
+    let needle_b = needle
+    let n = needle_b.len()
+    if n == 0 {
+        return true
+    }
+    let h = hay_b.len()
+    if n > h {
+        return false
+    }
+    let i: u64 = 0
+    while i + n <= h {
+        let matched = true
+        let j: u64 = 0
+        loop {
+            if j >= n {
+                break
+            }
+            let hc = hay_b[i + j]
+            let nc = needle_b[j]
+            let hl = if hc >= 65 && hc <= 90 { hc + 32 } else { hc }
+            let nl = if nc >= 65 && nc <= 90 { nc + 32 } else { nc }
+            if hl != nl {
+                matched = false
+                break
+            }
+            j = j + 1u64
+        }
+        if matched {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+/// Fetch asset bytes from a pinned CDN host (CloudFront distribution or
+/// the Skylight Cloudinary cloud). The signed URLs are publicly fetchable;
+/// no credentials go out on this path.
+pub fn download_asset(move url: str) -> std.Vec<u8> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let allowed = url.contains("https://d31bkqsbdz9wty.cloudfront.net/")
+        || url.contains("https://skylight-frame-res.cloudinary.com/")
+    if !allowed {
+        fail skylight_cli.api.ApiError.Api { detail: "the asset host is not a pinned CDN host" }
+    }
+    let req = try {
+        http.ClientRequest.get(url).with_header("User-Agent", "skylight-cli/${skylight_cli.VERSION}")?
+    } catch {
+        _ => fail skylight_cli.api.ApiError.Network { detail: "building the download request failed" },
+    }
+    let resp = try {
+        http.Client.execute(req)?
+    } catch {
+        e => fail skylight_cli.api.ApiError.Network { detail: "the asset download failed: ${std.text.show(e)}" },
+    }
+    if resp.status != 200u16 {
+        fail skylight_cli.api.ApiError.Api { detail: "the asset download answered HTTP ${resp.status}" }
+    }
+    resp.body
+}
