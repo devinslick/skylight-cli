@@ -12,7 +12,7 @@ jobs:
   gates:
     runs-on: ubuntu-24.04
     env:
-      BLOOD_VERSION: "0.0.20"
+      BLOOD_VERSION: "0.0.23"
     steps:
       - uses: actions/checkout@v4
 
@@ -22,9 +22,9 @@ jobs:
           path: |
             ~/.blood
             ~/.cache/blood
-          key: blood-toolchain-0.0.20-ubuntu-24.04
+          key: blood-toolchain-0.0.23-ubuntu-24.04
 
-      - name: Install Blood 0.0.20
+      - name: Install Blood 0.0.23
         run: |
           curl -fsSLO https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh
           sh install.sh
