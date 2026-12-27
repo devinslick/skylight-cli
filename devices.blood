@@ -501,9 +501,16 @@ struct MessageAssetDoc {
 }
 
 @derive(std.Json)
+struct AvatarAttrs {
+    name: Option<str>
+    image_url: Option<str>
+}
+
+@derive(std.Json)
 pub struct AvatarImageRow {
     pub name: Option<str>
     pub image_url: Option<str>
+    pub attributes: Option<AvatarAttrs>
 }
 
 @derive(std.Json)
@@ -548,17 +555,15 @@ pub fn avatar_image_url(text: str, query: str) -> str fails { skylight_cli.api.A
     }
     let rows = (doc.data ?? [])
     let mut_hits: Vec<AvatarImageRow> = []
-    let none = AvatarImageRow { name: .None, image_url: .None }
+    let none = AvatarImageRow { name: .None, image_url: .None, attributes: .None }
     let query_b = std.bytes.of_str(query)
     for i in 0..rows.len() {
         let row = (rows.get_cloned(i) ?? none)
-        let name = (row.name ?? "")
-        if name.len() == 0 {
-            continue
-        }
-        let hit = ci_contains(std.bytes.of_str(name), query_b)
+        let attrs = (row.attributes ?? AvatarAttrs { name: .None, image_url: .None })
+        let display = (attrs.name ?? row.name ?? "")
+        let hit = ci_contains(std.bytes.of_str(display), query_b)
         if hit {
-            mut_hits.push(row.clone())
+            mut_hits.push(AvatarImageRow { name: .Some(display), image_url: attrs.image_url, attributes: .None })
         }
     }
     if mut_hits.len() == 1 {

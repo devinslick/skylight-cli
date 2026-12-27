@@ -271,3 +271,37 @@ test "a non-json social read is an Api error that describes the body" {
         assert !api.contains("portal")
     }
 }
+
+test "avatar_image_url finds raccoon through attributes" {
+    let doc = "{\"data\":[{\"id\":\"37\",\"type\":\"avatar\",\"attributes\":{\"name\":\"raccoon\",\"image_url\":\"https://skylight-frame-res.cloudinary.com/image/upload/v1/avatars/avatar_raccoon.png\",\"kind\":\"default\"}},{\"id\":\"38\",\"type\":\"avatar\",\"attributes\":{\"name\":\"unicorn\",\"image_url\":\"https://x/unicorn.png\"}}]}"
+    let url = try {
+        avatar_image_url(doc, "raccoon")?
+    } catch {
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            std.test.assert_eq_str("detail", d, "unreachable")
+            ""
+        }
+        skylight_cli.api.ApiError.Network { .. } => "network-error",
+        skylight_cli.api.ApiError.Auth { .. } => "auth-error",
+    }
+    std.test.assert_eq_str("url", url, "https://skylight-frame-res.cloudinary.com/image/upload/v1/avatars/avatar_raccoon.png")
+    let res = try {
+        avatar_image_url(doc, "nope")?
+        "no-error"
+    } catch {
+        skylight_cli.api.ApiError.Api { detail: d } => {
+            std.test.assert_eq("mentions no match", d.contains("no avatar matching"), true)
+            "no-match"
+        }
+        skylight_cli.api.ApiError.Network { .. } => "network-error",
+        skylight_cli.api.ApiError.Auth { .. } => "auth-error",
+    }
+    std.test.assert_eq_str("no-match outcome", res, "no-match")
+}
+
+test "ci_contains sanity" {
+    assert ci_contains(std.bytes.of_str("raccoon"), std.bytes.of_str("raccoon"))
+    assert ci_contains(std.bytes.of_str("The Raccoon"), std.bytes.of_str("raccoon"))
+    assert !ci_contains(std.bytes.of_str("unicorn"), std.bytes.of_str("raccoon"))
+    assert ci_contains(std.bytes.of_str("abc"), std.bytes.of_str(""))
+}
