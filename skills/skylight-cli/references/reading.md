@@ -83,9 +83,21 @@ schedule (`sleeps_at`/`wakes_at`), nightlight, captions, hearts, blur,
 slideshow style, `current_album_id`. The **currently displayed slideshow
 image is not exposed by Skylight's API** — nothing reports it.
 
+## Messages (nudges) — text to the frame screens
+
+```shell
+skylight-cli messages list --from 2026-12-01 --to 2027-01-31 [--raw]
+skylight-cli messages show <message-id>
+```
+
+Rows: id, deliver_at (UTC), recipient member names, a `(repeats)` marker,
+the body. Recurring messages expand into per-occurrence rows sharing the
+parent id; `delete` on that id removes the whole series. Both window bounds
+are required (`after`/`before` on the wire).
+
 ## Raw documents
 
-`albums`, `messages`, `message show <id>`, `avatars`, `colors` print the
+`albums`, `photos`, `photos show <id>`, `avatars`, `colors` print the
 API's JSON verbatim (single line — pipe through `python3 -m json.tool` for
 reading). The photo feed rows carry **signed CDN urls** (`asset_url`,
 `thumbnail_url`) that are publicly fetchable without auth — see

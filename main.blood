@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.4.3"
+pub const VERSION: str = "0.5.0"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -26,7 +26,8 @@ fn noun_screen(noun: str) -> str {
         "recipes" => "skylight-cli recipes — the recipe box\n  recipes                                        the recipes (id summary)\n  recipes show <recipe-ref>                      one recipe\n  recipes add <summary> --category <ref>         create a recipe\n  recipes edit <recipe-ref> [--summary S]        edit a recipe\n  recipes delete <recipe-ref>                    remove a recipe\n  recipes to-list <recipe-ref>                   add its ingredients to the grocery list\n"
         "devices" => "skylight-cli devices — screens, buddies and alarms\n  devices                                        the devices (id role brightness slideshow sleep)\n  devices set <device-ref> [--brightness N]      change device settings\n  devices sleep <device-ref> on|off              sleep or wake a screen now\n  devices alarms <device-ref>                    the alarms on a buddy\n  devices alarm <device-ref> <alarm-id>          edit one alarm\n"
         "albums" => "skylight-cli albums — photo albums (raw JSON document)\n  albums                                         the albums on the frame\n"
-        "messages" => "skylight-cli messages — the photo/message feed (raw JSON document)\n  messages [--page-token T]                      the feed, one page\n  messages show <message-id>                     one upload's attributes\n  messages delete <message-id>                   delete one upload\n"
+        "photos" => "skylight-cli photos — the photo/message feed (raw JSON document)\n  photos [--page-token T]                        the feed, one page\n  photos show <message-id>                       one upload's attributes\n  photos delete <message-id>                     delete one upload\n"
+        "messages" => "skylight-cli messages — text messages to the frames (nudges)\n  messages list --from D --to D                  scheduled and sent messages\n  messages send <text> --to <member> [--at TS]   send now, or schedule / repeat\n  messages edit <message-id> [flags]             change one message\n  messages show <message-id>                     one message's details\n  messages delete <message-id>                   delete (a series goes whole)\n"
         "avatars" => "skylight-cli avatars — avatar options (raw JSON document)\n  avatars                                        the avatar options\n"
         "colors" => "skylight-cli colors — the colour palette (raw JSON document)\n  colors                                         the palette\n"
         _ => banner(),
@@ -123,10 +124,20 @@ fn verb_synopsis(noun: str, verb: str) -> str {
         }
     } else if noun == "messages" {
         match verb {
-            "" => "usage: skylight-cli messages [--page-token T]\n"
+            "" => "usage: skylight-cli messages --from D --to D\n"
+            "list" => "usage: skylight-cli messages list --from D --to D [--raw]\n"
+            "send" => "usage: skylight-cli messages send <text> --to <member>[,...] [--at TS] [--from-label S] [--devices <ref,...>] [--every daily|weekly|RRULE] [--until D] [--voice on|off]\n"
+            "edit" => "usage: skylight-cli messages edit <message-id> [--body S] [--at TS] [--from-label S] [--every ...|--none] [--until D] [--voice on|off]\n"
             "show" => "usage: skylight-cli messages show <message-id>\n"
             "delete" => "usage: skylight-cli messages delete <message-id>\n"
-            "download" => "usage: skylight-cli messages download <message-id> [--thumbnail] [--out PATH]\n"
+            _ => "",
+        }
+    } else if noun == "photos" {
+        match verb {
+            "" => "usage: skylight-cli photos [--page-token T]\n"
+            "show" => "usage: skylight-cli photos show <message-id>\n"
+            "delete" => "usage: skylight-cli photos delete <message-id>\n"
+            "download" => "usage: skylight-cli photos download <message-id> [--thumbnail] [--out PATH]\n"
             _ => "",
         }
     } else if noun == "avatars" {
@@ -219,11 +230,17 @@ fn help_wall() -> str {
     out.push_str("\nalbums, messages, avatars, colors — raw JSON documents:\n")
     out.push_str(verb_synopsis("albums", ""))
     out.push_str(verb_synopsis("messages", ""))
+    out.push_str(verb_synopsis("messages", "list"))
+    out.push_str(verb_synopsis("messages", "send"))
+    out.push_str(verb_synopsis("messages", "edit"))
     out.push_str(verb_synopsis("messages", "show"))
     out.push_str(verb_synopsis("messages", "delete"))
+    out.push_str(verb_synopsis("photos", ""))
+    out.push_str(verb_synopsis("photos", "show"))
+    out.push_str(verb_synopsis("photos", "delete"))
     out.push_str(verb_synopsis("avatars", ""))
     out.push_str(verb_synopsis("avatars", "download"))
-    out.push_str(verb_synopsis("messages", "download"))
+    out.push_str(verb_synopsis("photos", "download"))
     out.push_str(verb_synopsis("colors", ""))
     try {
         out.to_str()?
@@ -236,6 +253,8 @@ fn help_wall() -> str {
 
 fn is_noun(word: str) -> bool {
     word == "calendar"
+        || word == "messages"
+        || word == "photos"
         || word == "lists"
         || word == "chores"
         || word == "points"
@@ -246,7 +265,7 @@ fn is_noun(word: str) -> bool {
         || word == "recipes"
         || word == "devices"
         || word == "albums"
-        || word == "messages"
+        || word == "photos"
         || word == "avatars"
         || word == "colors"
 }
@@ -280,8 +299,11 @@ fn noun_verb_words(noun: str) -> Vec<str> {
     if noun == "devices" {
         return ["show", "set", "sleep", "alarms", "alarm"]
     }
-    if noun == "messages" {
+    if noun == "photos" {
         return ["show", "download", "delete"]
+    }
+    if noun == "messages" {
+        return ["list", "send", "edit", "show", "delete"]
     }
     if noun == "avatars" {
         return ["download"]
@@ -296,7 +318,7 @@ fn is_verb(noun: str, verb: str) -> bool {
 
 /// Every top-level word, for unknown-command suggestions.
 fn top_words() -> Vec<str> {
-    ["login", "status", "frames", "version", "self-update", "help", "skill", "calendar", "lists", "chores", "points", "stars", "rewards", "taskbox", "meals", "recipes", "devices", "albums", "messages", "avatars", "colors"]
+    ["login", "status", "frames", "version", "self-update", "help", "skill", "calendar", "lists", "chores", "points", "stars", "rewards", "taskbox", "meals", "recipes", "devices", "albums", "photos", "messages", "avatars", "colors"]
 }
 
 /// Closest candidate for a mistyped word: a shared prefix wins, then any
@@ -360,6 +382,76 @@ fn race_retry_warranted(detail: str, stored_refresh: str, used_refresh: str) -> 
 /// rotation race means another machine may have refreshed while our copy
 /// was one generation behind; if sync already landed the newer chain, the
 /// retry succeeds and the command never surfaces the failure.
+fn op_messages_list(st: skylight_cli.tokens.TokenStore, move fid: str, move after: str, move before: str) -> Vec<MessageRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        get_messages(st.access_token.clone(), fid.clone(), after.clone(), before.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            get_messages(fresh.access_token, fid, after, before)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_messages_show(st: skylight_cli.tokens.TokenStore, move fid: str, move mid: str) -> MessageRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        get_message(st.access_token.clone(), fid.clone(), mid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            get_message(fresh.access_token, fid, mid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_messages_send(st: skylight_cli.tokens.TokenStore, move fid: str, move body: str, move deliver_at: str, move category_ids: Vec<str>, move from_label: Option<str>, move device_ids: Vec<str>, move rrule: Option<str>, move recurring_until: Option<str>, move voice_kind: Option<str>) -> MessageRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        send_message(st.access_token.clone(), fid.clone(), body.clone(), deliver_at.clone(), category_ids.clone(), from_label.clone(), device_ids.clone(), rrule.clone(), recurring_until.clone(), voice_kind.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            send_message(fresh.access_token, fid, body, deliver_at, category_ids, from_label, device_ids, rrule, recurring_until, voice_kind)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_messages_edit(st: skylight_cli.tokens.TokenStore, move fid: str, move mid: str, move body: Option<str>, move deliver_at: Option<str>, move from_label: Option<str>, move rrule: Option<str>, move clear_rrule: bool, move recurring_until: Option<str>, move clear_until: bool, move voice_kind: Option<str>) -> MessageRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        edit_message(st.access_token.clone(), fid.clone(), mid.clone(), body.clone(), deliver_at.clone(), from_label.clone(), rrule.clone(), clear_rrule, recurring_until.clone(), clear_until, voice_kind.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            edit_message(fresh.access_token, fid, mid, body, deliver_at, from_label, rrule, clear_rrule, recurring_until, clear_until, voice_kind)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_messages_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move mid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        delete_message(st.access_token.clone(), fid.clone(), mid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            delete_message(fresh.access_token, fid, mid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
 fn refreshed_tokens(move refresh_token: str, move device_fingerprint: str, move path: str) -> skylight_cli.tokens.TokenStore needs { std.sys.Fs, http.Client } fails { skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let fresh = try {
         skylight_cli.signin.refresh_tokens(refresh_token.clone(), device_fingerprint.clone())?
@@ -1545,6 +1637,23 @@ fn resolve_category_refs(st: skylight_cli.tokens.TokenStore, move fid: str, frag
     for i in 0..frags.len() {
         let frag = (frags.get_cloned(i) ?? "")
         let rows = op_calendar_categories(st, fid.clone(), true)?
+        let refs = refs_from_categories(rows)
+        let hit = resolve_ref_or_fail(refs, frag, noun)?
+        match hit {
+            .Some(id) => out.push(id)
+            .None => return .None,
+        }
+    }
+    .Some(out)
+}
+
+/// Same as resolve_category_refs but against member categories only —
+/// the nudge recipients (a profile row is not a valid recipient id).
+fn resolve_category_refs_no_profiles(st: skylight_cli.tokens.TokenStore, move fid: str, frags: Vec<str>, noun: str) -> Option<Vec<str>> needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let out: Vec<str> = []
+    for i in 0..frags.len() {
+        let frag = (frags.get_cloned(i) ?? "")
+        let rows = op_calendar_categories(st, fid.clone(), false)?
         let refs = refs_from_categories(rows)
         let hit = resolve_ref_or_fail(refs, frag, noun)?
         match hit {
@@ -2949,12 +3058,216 @@ fn albums_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.
     0
 }
 
-fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+/// ── messages (nudges): text to the frame screens ──
+/// rrule sugar: daily/weekly/workdays expand; anything else passes through
+/// as a raw RRULE.
+fn rrule_sugar(move v: str) -> str {
+    if v == "daily" {
+        return "FREQ=DAILY"
+    }
+    if v == "weekly" {
+        return "FREQ=WEEKLY"
+    }
+    if v == "workdays" {
+        return "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR"
+    }
+    v
+}
+
+/// --voice on|off -> kirk_voice|silent (the wire rejects other values).
+fn voice_value(move v: str) -> Option<str> {
+    if v == "on" {
+        return .Some("kirk_voice")
+    }
+    if v == "off" {
+        return .Some("silent")
+    }
+    .None
+}
+
+/// The member-name table for the frame: category id -> display label.
+fn category_names(st: skylight_cli.tokens.TokenStore, move fid: str) -> Vec<RefRow> needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    refs_from_categories(op_calendar_categories(st, fid, true)?)
+}
+
+fn member_names_for(mut names: Vec<RefRow>, cat_ids: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..cat_ids.len() {
+        let cid = (cat_ids.get_cloned(i) ?? "")
+        for j in 0..names.len() {
+            let r = (names.get_cloned(j) ?? RefRow { id: "", label: "" })
+            if r.id == cid {
+                if out.len() > 0u64 {
+                    out.push_str(", ")
+                }
+                out.push_str(r.label)
+            }
+        }
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+}
+
+fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client, std.sys.Clock } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
+    if verb.len() == 0 {
+        say(verb_synopsis("messages", ""))?
+        return 1
+    }
+    let .Some(st) = stored_tokens() else { return 1 }
+    let fid = resolve_frame_id(st.clone(), optional_str(args, "--frame"))?
+    if verb == "list" {
+        let (from, to) = event_window(args)
+        let rows = op_messages_list(st, fid.clone(), "${from}T00:00:00Z", "${to}T23:59:59Z")?
+        if has_flag(args, "--raw") {
+            let text = skylight_cli.api.get_json(skylight_cli.rewards.frame_path(fid, "/nudges?after=${from}T00:00:00Z&before=${to}T23:59:59Z")?, [], st.access_token.clone(), "messages list")?
+            render_doc(text)?
+            return 0
+        }
+        let names = category_names(st, fid.clone())?
+        say("messages:")?
+        for i in 0..rows.len() {
+            let r = (rows.get_cloned(i) ?? MessageRow { id: "", body: "", deliver_at: "", rrule: .None, recurring: false, voice_kind: .None, audio_url: .None, category_ids: [] })
+            let who = member_names_for(mut names.clone(), r.category_ids)
+            let marker = if r.recurring {
+                " (repeats)"
+            } else {
+                ""
+            }
+            say("  ${r.id}  ${r.deliver_at}  ${who}${marker}  ${r.body}")?
+        }
+        if rows.len() == 0u64 {
+            say("none")?
+        }
+        return 0
+    }
+    if verb == "send" {
+        let text = arg_at(args, 2)
+        if text.len() == 0 {
+            say(verb_synopsis("messages", "send"))?
+            return 1
+        }
+        let tos = flag_values(args, "--to")
+        if tos.len() == 0u64 {
+            say("messages send needs at least one --to recipient")?
+            return 1
+        }
+        let cats = match resolve_category_refs_no_profiles(st.clone(), fid.clone(), tos, "member")? {
+            .Some(ids) => ids
+            .None => return 1,
+        }
+        let deliver_at = match optional_str(args, "--at") {
+            .Some(t) => t
+            .None => std.time.format_datetime_utc(std.time.utc(std.sys.Clock.wall())),
+        }
+        let from_label = optional_str(args, "--from-label")
+        let device_ids: Vec<str> = []
+        let drefs = flag_values(args, "--devices")
+        if drefs.len() > 0u64 {
+            let rows = op_devices_get(st.clone(), fid.clone())?
+            let refs = refs_from_devices(rows)
+            for i in 0..drefs.len() {
+                let frag = (drefs.get_cloned(i) ?? "")
+                match resolve_ref_or_fail(refs, frag, "device")? {
+                    .Some(id) => device_ids.push(id)
+                    .None => return 1,
+                }
+            }
+        }
+        let rrule = rrule_from_flag(optional_str(args, "--every"))
+        let until = optional_str(args, "--until")
+        let voice = match optional_str(args, "--voice") {
+            .Some(v) => match voice_value(v) {
+                .Some(val) => val
+                .None => {
+                    say("--voice takes on or off")?
+                    return 1
+                }
+            }
+            .None => "",
+        }
+        let voice_opt = if voice.len() == 0 {
+            Option<str>.None
+        } else {
+            Option<str>.Some(voice)
+        }
+        let row = op_messages_send(st, fid.clone(), text.clone(), deliver_at.clone(), cats, from_label, device_ids, rrule, until, voice_opt)?
+        let names = category_names(st, fid.clone())?
+        let who = member_names_for(mut names, row.category_ids)
+        say("message ${row.id} → ${who} at ${row.deliver_at}: ${row.body}")?
+        return 0
+    }
+    if verb == "edit" {
+        let mid = arg_at(args, 2)
+        if mid.len() == 0 {
+            say(verb_synopsis("messages", "edit"))?
+            return 1
+        }
+        let body = optional_str(args, "--body")
+        let deliver_at = optional_str(args, "--at")
+        let from_label = optional_str(args, "--from-label")
+        let clear_rrule = has_flag(args, "--none")
+        let rrule = rrule_from_flag(optional_str(args, "--every"))
+        let until = optional_str(args, "--until")
+        let voice = match optional_str(args, "--voice") {
+            .Some(v) => match voice_value(v) {
+                .Some(val) => val
+                .None => {
+                    say("--voice takes on or off")?
+                    return 1
+                }
+            }
+            .None => "",
+        }
+        let voice_opt = if voice.len() == 0 {
+            Option<str>.None
+        } else {
+            Option<str>.Some(voice)
+        }
+        let row = op_messages_edit(st, fid.clone(), mid.clone(), body, deliver_at, from_label, rrule, clear_rrule, until, has_flag(args, "--no-until"), voice_opt)?
+        say("message ${row.id} updated: ${row.body} @ ${row.deliver_at}")?
+        return 0
+    }
     if verb == "show" {
         let mid = arg_at(args, 2)
         if mid.len() == 0 {
             say(verb_synopsis("messages", "show"))?
+            return 1
+        }
+        let row = op_messages_show(st, fid.clone(), mid.clone())?
+        let names = category_names(st, fid.clone())?
+        let who = member_names_for(mut names, row.category_ids)
+        say("id: ${row.id}")?
+        say("to: ${who}")?
+        say("deliver_at: ${row.deliver_at}")?
+        say("recurring: ${std.text.show(row.recurring)} (rrule: ${row.rrule ?? "none"})")?
+        say("voice: ${row.voice_kind ?? "default"}")?
+        say("body: ${row.body}")?
+        return 0
+    }
+    if verb == "delete" {
+        let mid = arg_at(args, 2)
+        if mid.len() == 0 {
+            say(verb_synopsis("messages", "delete"))?
+            return 1
+        }
+        op_messages_delete(st, fid.clone(), mid.clone())?
+        say("deleted ${mid} (a recurring series goes whole)")?
+        return 0
+    }
+    say(verb_synopsis("messages", verb.clone()))?
+    1u8
+}
+
+fn photos_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let verb = arg_at(args, 1)
+    if verb == "show" {
+        let mid = arg_at(args, 2)
+        if mid.len() == 0 {
+            say(verb_synopsis("photos", "show"))?
             return 1
         }
         let .Some(st) = stored_tokens() else { return 1 }
@@ -2967,7 +3280,7 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
     if verb == "download" {
         let mid = arg_at(args, 2)
         if mid.len() == 0 {
-            say(verb_synopsis("messages", "download"))?
+            say(verb_synopsis("photos", "download"))?
             return 1
         }
         let want_thumbnail = has_flag(args, "--thumbnail")
@@ -2991,7 +3304,7 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
     if verb == "delete" {
         let mid = arg_at(args, 2)
         if mid.len() == 0 {
-            say(verb_synopsis("messages", "delete"))?
+            say(verb_synopsis("photos", "delete"))?
             return 1
         }
         let .Some(st) = stored_tokens() else { return 1 }
@@ -3346,6 +3659,21 @@ fn run_noun(move noun: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys
     } else if noun == "messages" {
         try {
             messages_cmd(args)?
+        } catch {
+            skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line(noun, d, true)? }
+            skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.frames.ApiError.Network { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line(noun, d, true)? }
+            skylight_cli.api.ApiError.Api { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.api.ApiError.Network { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.signin.SignInError.Auth { detail: d } => { return fail_line(noun, d, true)? }
+            skylight_cli.signin.SignInError.Network { detail: d } => { return fail_line(noun, d, false)? }
+            std.NotFound { .. } => { return fail_line(noun, "something expected was not found", false)? }
+            _ => { return fail_line(noun, "the request was refused — check the flags", false)? }
+        }
+    } else if noun == "photos" {
+        try {
+            photos_cmd(args)?
         } catch {
             skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line(noun, d, true)? }
             skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line(noun, d, false)? }
@@ -3790,5 +4118,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.4.3"
+    assert VERSION == "0.5.0"
 }

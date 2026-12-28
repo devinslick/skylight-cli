@@ -6,8 +6,9 @@
 |---|---|---|
 | `401` mid-command, then success | normal: the access token expired and was refreshed silently | none |
 | `not logged in — run skylight-cli login` | no token store at the resolved path | `login`, or fix `SKYLIGHT_TOKENS_FILE`/`tokens-path` |
-| `invalid_grant` / refresh 400/401, persists across machines | the rotating chain was consumed elsewhere | `login` again on THIS machine (one MFA email) |
-| works on desktop, fails on laptop right after a desktop session | shared-chain race; sync hasn't landed the rotated chain yet | wait for sync, retry; or one `login` per device for independence |
+| `invalid_grant` / refresh 400 on one command, the next commands work | shared-chain race — v0.4.3+ re-reads the store in-command and retries with the landed chain | none (self-heals); older builds: rerun after sync |
+| `invalid_grant` / refresh 400/401 persisting across commands AND machines | the rotating chain is truly dead | `login` again on THIS machine (one MFA email) |
+| works on desktop, fails on laptop right after a desktop session | shared-chain race; v0.4.3+ retries in-command once sync lands | keep binaries ≥ v0.4.3; or one `login` per device for independence |
 
 The access token expires (~1 h). A single silent refresh per expiry is the
 designed flow.
@@ -45,6 +46,15 @@ designed flow.
   after copying a binary between machines). Use `self-update --force`.
 - `--force` during an in-flight release publish may download the previous
   release — wait for the GitHub release run to finish before rolling out.
+- `self-update` re-offers the SAME new version on every run → the released
+  binary embeds an old `VERSION` const (the tag was cut before the bump), so
+  the installed version never matches the tag and every check re-downloads.
+  Fix: bump `VERSION` (+ its assertion), re-cut the tag, self-update again.
+- Finish a release with a poll-and-rerun loop that reruns `--failed` ONLY
+  when the whole workflow run is `completed/*` — rerunning while a platform
+  attempt is queued cancels that attempt, so an impatient loop cancels its
+  own re-queue forever. Publish waits for every platform build; `--force`
+  early means the previous release.
 - Windows releases are unsigned (SmartScreen warns) and the windows CI leg
   is experimental (`continue-on-error`): a red windows build never blocks a
   release.

@@ -51,8 +51,9 @@ Nouns own domains; verbs are consistent across nouns:
 | `taskbox` | items | `add` |
 | `meals` | noun help | `categories` `sit` (the page read takes `--from/--to`) |
 | `recipes` | the box | `show` `add` `edit` `delete` `to-list` |
+| `messages` | verb screen | `list` `send` `edit` `show` `delete` — text to the frame screens (Skylight's "Messages"/nudges): `send <text> --to <member> [--at TS] [--every daily|RRULE] [--voice on|off] [--devices refs] [--from-label S]` |
 | `devices` | the frames | `show` `set` `sleep` `alarms` `alarm` |
-| `albums` `messages` `avatars` `colors` | raw documents | `messages show/delete/download` · `avatars download` |
+| `albums` `photos` `avatars` `colors` | raw documents | `photos show/delete/download` · `avatars download` |
 
 Help is progressive: bare run prints the nouns; `<noun>` prints that
 domain's verbs; `<noun> <verb>` (or missing args) prints that verb's
@@ -79,11 +80,27 @@ exits `0` on success and `1` on failure.
 - `recipes add` requires `--category` (the live API refuses categoryless
   recipes); `chores add` and `rewards add` fan out per family member and
   need at least one `--category`.
-- `messages download` and the feed walk need the module's default page
+- `photos download` and the feed walk need the module's default page
   token; an empty page token serves a different page.
+- `messages delete` on a recurring message removes the whole series; the
+  listing expands series into per-occurrence rows sharing the parent id.
+- `messages send --to` takes member fragments ("tabi"); recipients are the
+  member categories shared with stars/rewards. `--voice off` maps to the
+  wire value `silent` (`null` is rejected with a 500).
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user
   agents may get 403 on some routes — prefer driving the binary.
 
 Details in the references. When something misbehaves, check
 [references/troubleshooting.md](references/troubleshooting.md) before
 assuming a bug.
+
+## Maintaining the repo
+
+The skill markdown in this directory is the source of truth for the
+embedded `skill` text: after editing any file here, run
+`python3 tools/gen_skill_text.py` and commit both together — CI regenerates
+and fails on drift. Verify a published release with
+`python3 scripts/verify_release_assets.py vX.Y.Z` (header magic + the
+GitHub `digest` + the published `.sha256` sidecar, per asset). Contracts
+discovered from the live API but not yet implemented are recorded in
+[references/nudges-api.md](references/nudges-api.md).

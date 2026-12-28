@@ -44,10 +44,15 @@ Consequences (all verified live):
 - The refresh token is **single-use rotating**: every refresh invalidates the
   previous token. Whichever machine refreshes rewrites the shared file; Syncthing
   delivers the rotated chain to the other in ~seconds on a LAN.
-- A machine acting on a stale copy gets a transient 401/`invalid_grant`. After
-  sync lands the newer chain, the next command works. No re-login needed.
-- If both machines refresh between syncs, last writer wins and the loser's
-  attempt fails once — same self-heal.
+- A machine acting on a stale copy hits a transient `invalid_grant`. Since
+  v0.4.3 the CLI self-heals inside the failing command: on `invalid_grant` it
+  re-reads the store once and retries with the newer chain sync has landed —
+  the failure surfaces only if the store still holds the same (dead) token.
+  Older builds: wait for sync and rerun the command.
+- If both machines refresh between syncs, last writer wins; the loser's
+  command retries once against the landed chain and fails only when the
+  store still holds the dead token. Wait for sync (seconds on a LAN), rerun,
+  no re-login.
 - Never symlink the tokens file: every refresh is a temp-file + rename over the
   path, which replaces a symlink with a regular file and silently desyncs.
 - The durable alternative is one `login` per device (each holds an independent

@@ -1,0 +1,381 @@
+// ── messages (nudges) ──
+// Skylight's user-facing "Messages": text sent to frame screens, optionally
+// Read Aloud When Delivered, addressed From someone, targetable at devices,
+// schedulable and repeatable. Wire resource: /api/frames/{fid}/nudges.
+// Recipients are the family member categories (ids shared with stars and
+// rewards). Recurring nudges carry an rrule; listings expand them into
+// per-occurrence rows that share the parent id.
+
+@derive(std.Json)
+struct NudgeAttrs {
+    body: Option<str>
+    deliver_at: Option<str>
+    rrule: Option<str>
+    recurring_until: Option<str>
+    voice_kind: Option<str>
+    recurring: Option<bool>
+    audio_url: Option<str>
+}
+
+@derive(std.Json)
+struct NudgeCatRef {
+    id: Option<str>
+}
+
+@derive(std.Json)
+struct NudgeCatList {
+    data: Option<Vec<NudgeCatRef>>
+}
+
+@derive(std.Json)
+struct NudgeRels {
+    categories: Option<NudgeCatList>
+}
+
+@derive(std.Json)
+struct NudgeRow {
+    id: Option<str>
+    attributes: Option<NudgeAttrs>
+    relationships: Option<NudgeRels>
+}
+
+@derive(std.Json)
+struct NudgesDoc {
+    data: Option<Vec<NudgeRow>>
+}
+
+@derive(std.Json)
+struct NudgeDoc {
+    data: Option<NudgeRow>
+}
+
+pub struct MessageRow {
+    pub id: str
+    pub body: str
+    pub deliver_at: str
+    pub rrule: Option<str>
+    pub recurring: bool
+    pub voice_kind: Option<str>
+    pub audio_url: Option<str>
+    pub category_ids: Vec<str>
+}
+
+fn quoted(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"")
+    let b = std.bytes.of_str(s)
+    for i in 0..b.len() {
+        let c = b[i]
+        if c == 34u8 || c == 92u8 {
+            std.bytes.Bytes.push_byte(mut out, 92u8)
+            std.bytes.Bytes.push_byte(mut out, c)
+        } else {
+            std.bytes.Bytes.push_byte(mut out, c)
+        }
+    }
+    std.bytes.Bytes.push_byte(mut out, 34u8)
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+}
+
+fn push_id_list(mut out: std.bytes.Bytes, ids: Vec<str>) {
+    out.push_str("[")
+    for i in 0..ids.len() {
+        let id = (ids.get_cloned(i) ?? "")
+        if i > 0u64 {
+            out.push_str(", ")
+        }
+        out.push_str(id)
+    }
+    out.push_str("]")
+}
+
+fn parse_messages(text: str, what: str) -> Vec<MessageRow> fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<NudgesDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON messages response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    let out: Vec<MessageRow> = []
+    let none = NudgeRow { id: .None, attributes: .None, relationships: .None }
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? none)
+        match item.id {
+            .Some(id) => out.push(build_row(id.clone(), item))
+            .None => continue,
+        }
+    }
+    out
+}
+
+fn build_row(move id: str, move item: NudgeRow) -> MessageRow {
+    let rels = (item.relationships ?? NudgeRels { categories: .None })
+    let cats = (rels.categories ?? NudgeCatList { data: .None })
+    let nodes = match cats.data {
+        .Some(v) => v
+        .None => [],
+    }
+    let cat_ids: Vec<str> = []
+    for j in 0..nodes.len() {
+        let n = (nodes.get_cloned(j) ?? NudgeCatRef { id: .None })
+        let cid = (n.id ?? "")
+        if cid.len() > 0 {
+            cat_ids.push(cid)
+        }
+    }
+    let attrs = (item.attributes ?? NudgeAttrs { body: .None, deliver_at: .None, rrule: .None, recurring_until: .None, voice_kind: .None, recurring: .None, audio_url: .None })
+    MessageRow {
+        id: id
+        body: (attrs.body ?? "")
+        deliver_at: (attrs.deliver_at ?? "")
+        rrule: attrs.rrule
+        recurring: (attrs.recurring ?? false)
+        voice_kind: attrs.voice_kind
+        audio_url: attrs.audio_url
+        category_ids: cat_ids
+    }
+}
+
+/// The create/edit echo: data is a single object.
+fn parse_one_message(text: str, what: str) -> MessageRow fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<NudgeDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON messages response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    match doc.data {
+        .Some(item) => match item.id {
+            .Some(id) => build_row(id.clone(), item)
+            .None => fail skylight_cli.api.ApiError.Api { detail: "${what} returned no id" },
+        }
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} returned no message" },
+    }
+}
+
+fn one_message(text: str, what: str) -> MessageRow fails { skylight_cli.api.ApiError } {
+    let rows = parse_messages(text, what)?
+    if rows.len() == 0 {
+        fail skylight_cli.api.ApiError.Api { detail: "${what} returned no message" }
+    }
+    (rows.get_cloned(0) ?? MessageRow { id: "", body: "", deliver_at: "", rrule: .None, recurring: false, voice_kind: .None, audio_url: .None, category_ids: [] })
+}
+
+/// The windowed listing; both bounds are required by the wire.
+pub fn get_messages(move token: str, frame_id: str, after: str, before: str) -> Vec<MessageRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = skylight_cli.devices.checked_id(frame_id.clone())?
+    if after.len() == 0 || before.len() == 0 {
+        fail skylight_cli.api.ApiError.Api { detail: "the messages list needs a --from/--to window" }
+    }
+    let path = skylight_cli.rewards.frame_path(fid, "/nudges?after=${after}&before=${before}")?
+    let text = skylight_cli.api.get_json(path, [], token, "messages list")?
+    parse_messages(text, "messages list")?
+}
+
+/// One message by id: a wide window walk, filtered (the wire has no
+/// single-resource fetch; recurring rows share the parent id).
+pub fn get_message(token: str, frame_id: str, id: str) -> MessageRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let rows = get_messages(token.clone(), frame_id.clone(), "2020-01-01T00:00:00Z", "2038-01-01T00:00:00Z")?
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? MessageRow { id: "", body: "", deliver_at: "", rrule: .None, recurring: false, voice_kind: .None, audio_url: .None, category_ids: [] })
+        if r.id == id {
+            return r
+        }
+    }
+    fail skylight_cli.api.ApiError.Api { detail: "no message ${id} in the visible window" }
+}
+
+/// Send now or schedule. `voice_kind`: .Some("kirk_voice") reads aloud,
+/// .Some("silent") does not; .None uses Skylight's default (read aloud).
+pub fn send_message(move token: str, frame_id: str, body: str, deliver_at: str, category_ids: Vec<str>, from_label: Option<str>, device_ids: Vec<str>, rrule: Option<str>, recurring_until: Option<str>, voice_kind: Option<str>) -> MessageRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = skylight_cli.devices.checked_id(frame_id.clone())?
+    if body.len() == 0 {
+        fail skylight_cli.api.ApiError.Api { detail: "the message body is required" }
+    }
+    if category_ids.len() == 0 {
+        fail skylight_cli.api.ApiError.Api { detail: "at least one recipient (--to) is required" }
+    }
+    if deliver_at.len() == 0 {
+        fail skylight_cli.api.ApiError.Api { detail: "the delivery time is required" }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"category_ids\": ")
+    push_id_list(mut out, category_ids)
+    out.push_str(", \"body\": ")
+    out.push_str(quoted(body))
+    out.push_str(", \"deliver_at\": ")
+    out.push_str(quoted(deliver_at))
+    match from_label {
+        .Some(f) => {
+            out.push_str(", \"from\": ")
+            out.push_str(quoted(f))
+        }
+        .None => {},
+    }
+    if device_ids.len() > 0u64 {
+        out.push_str(", \"device_ids\": ")
+        push_id_list(mut out, device_ids)
+    }
+    match rrule {
+        .Some(r) => {
+            out.push_str(", \"rrule\": ")
+            out.push_str(quoted(r))
+        }
+        .None => {},
+    }
+    match recurring_until {
+        .Some(u) => {
+            out.push_str(", \"recurring_until\": ")
+            out.push_str(quoted(u))
+        }
+        .None => {},
+    }
+    match voice_kind {
+        .Some(v) => {
+            out.push_str(", \"voice_kind\": ")
+            out.push_str(quoted(v))
+        }
+        .None => {},
+    }
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: skylight_cli.rewards.frame_path(fid, "/nudges")?
+        token: token
+        body: payload
+        what: "messages send"
+    })?
+    parse_one_message(text, "messages send")?
+}
+
+/// Edit one message. Clearing the repeat sends explicit nulls (verified on
+/// the wire); voice on/off map to kirk_voice/silent — never null (the wire
+/// rejects null voice_kind with a 500).
+pub fn edit_message(move token: str, frame_id: str, id: str, body: Option<str>, deliver_at: Option<str>, from_label: Option<str>, rrule: Option<str>, clear_rrule: bool, recurring_until: Option<str>, clear_until: bool, voice_kind: Option<str>) -> MessageRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = skylight_cli.devices.checked_id(frame_id.clone())?
+    let nid = skylight_cli.devices.checked_id(id.clone())?
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    let first = true
+    match body {
+        .Some(b) => {
+            if !first {
+                out.push_str(", ")
+            }
+            out.push_str("\"body\": ")
+            out.push_str(quoted(b))
+            first = false
+        }
+        .None => {},
+    }
+    match deliver_at {
+        .Some(t) => {
+            if !first {
+                out.push_str(", ")
+            }
+            out.push_str("\"deliver_at\": ")
+            out.push_str(quoted(t))
+            first = false
+        }
+        .None => {},
+    }
+    match from_label {
+        .Some(f) => {
+            if !first {
+                out.push_str(", ")
+            }
+            out.push_str("\"from\": ")
+            out.push_str(quoted(f))
+            first = false
+        }
+        .None => {},
+    }
+    if clear_rrule {
+        if !first {
+            out.push_str(", ")
+        }
+        out.push_str("\"rrule\": null, \"recurring_until\": null")
+        first = false
+    } else {
+        match rrule {
+            .Some(r) => {
+                if !first {
+                    out.push_str(", ")
+                }
+                out.push_str("\"rrule\": ")
+                out.push_str(quoted(r))
+                first = false
+            }
+            .None => {},
+        }
+        match recurring_until {
+            .Some(u) => {
+                if !first {
+                    out.push_str(", ")
+                }
+                out.push_str("\"recurring_until\": ")
+                out.push_str(quoted(u))
+                first = false
+            }
+            .None => {},
+        }
+    }
+    match voice_kind {
+        .Some(v) => {
+            if !first {
+                out.push_str(", ")
+            }
+            out.push_str("\"voice_kind\": ")
+            out.push_str(quoted(v))
+            first = false
+        }
+        .None => {},
+    }
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    let text = skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: skylight_cli.rewards.frame_path(fid, "/nudges/${nid}")?
+        token: token
+        body: payload
+        what: "messages edit"
+    })?
+    parse_one_message(text, "messages edit")?
+}
+
+/// Delete one message. A recurring parent's instances go with it.
+pub fn delete_message(move token: str, frame_id: str, id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = skylight_cli.devices.checked_id(frame_id.clone())?
+    let nid = skylight_cli.devices.checked_id(id.clone())?
+    let text = skylight_cli.api.delete_json(skylight_cli.rewards.frame_path(fid, "/nudges/${nid}")?, token, "messages delete")?
+    text
+}
+
+/// `--every` sugar: daily/weekly/workdays expand; raw RRULE passthrough.
+pub fn rrule_from_flag(move v: Option<str>) -> Option<str> {
+    match v {
+        .Some(raw) => {
+            if raw == "daily" {
+                return .Some("FREQ=DAILY")
+            }
+            if raw == "weekly" {
+                return .Some("FREQ=WEEKLY")
+            }
+            if raw == "workdays" {
+                return .Some("FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR")
+            }
+            .Some(raw)
+        }
+        .None => .None,
+    }
+}

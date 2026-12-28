@@ -85,9 +85,16 @@ skylight-cli devices                           # the frames' devices
 skylight-cli devices set <id> --brightness 80
 skylight-cli devices sleep <id> off
 skylight-cli albums                            # photo albums (raw JSON)
-skylight-cli messages                          # the photo feed (raw JSON)
-skylight-cli messages download <message-id>    # fetch a photo's full-size image
+skylight-cli photos                            # the photo feed (raw JSON)
+skylight-cli photos download <message-id>      # fetch a photo's full-size image
 skylight-cli avatars download raccoon          # fetch an avatar image
+
+skylight-cli messages list --from 2026-12-01 --to 2027-01-31
+skylight-cli messages send "Dinner in 10" --to tabi          # shows on the screens, read aloud
+skylight-cli messages send "Chores time" --to tabi --at 2026-12-29T17:00:00
+skylight-cli messages send "Bedtime" --to logan --at 2026-12-29T19:30:00 --every daily --until 2027-01-31
+skylight-cli messages edit <message-id> --body "New text" --voice off
+skylight-cli messages delete <message-id>
 
 skylight-cli version
 skylight-cli self-update

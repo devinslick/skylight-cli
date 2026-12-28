@@ -76,10 +76,27 @@ skylight-cli recipes to-list <recipe-id>                 # ingredients → groce
 `meals sit` has no delete verb (the API doesn't expose one) — don't create
 test sittings you can't remove.
 
+## Messages (nudges) — text to the frame screens
+
+```shell
+skylight-cli messages send "Dinner in 10" --to tabi                    # send now, read aloud
+skylight-cli messages send "Chores time" --to tabi,devin --at 2026-12-29T17:00:00
+skylight-cli messages send "Bedtime" --to logan --at 2026-12-29T19:30:00 --every daily --until 2027-01-31
+skylight-cli messages edit <message-id> --body "New text" --voice off  # silent delivery
+skylight-cli messages delete <message-id>                              # recurring = whole series
+```
+
+`--to` takes member fragments (the categories shared with stars/rewards);
+`--at` omitted delivers immediately; `--every` takes daily/weekly/workdays
+or a raw RRULE; `--devices` narrows which screens show it (default: all);
+`--from-label` sets the sender line. **Net-zero caution:** a send-now
+appears on the real screen — for tests prefer `--at` in the future plus a
+prompt delete.
+
 ## Downloads
 
 ```shell
-skylight-cli messages download <message-id> [--thumbnail] [--out PATH]
+skylight-cli photos download <message-id> [--thumbnail] [--out PATH]
 skylight-cli avatars download <name-fragment> [--out PATH]
 ```
 
