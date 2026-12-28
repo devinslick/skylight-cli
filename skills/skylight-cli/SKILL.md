@@ -84,9 +84,15 @@ exits `0` on success and `1` on failure.
   token; an empty page token serves a different page.
 - `messages delete` on a recurring message removes the whole series; the
   listing expands series into per-occurrence rows sharing the parent id.
-- `messages send --to` takes member fragments ("tabi"); recipients are the
-  member categories shared with stars/rewards. `--voice off` maps to the
-  wire value `silent` (`null` is rejected with a 500).
+- `messages send --to` takes people fragments ("tabi"); recipients are the
+  named profile categories the UI's Send To checkboxes bind to.
+  `--voice off` maps to the wire value `silent` (`null` is rejected with a
+  500).
+- **Device binding is the delivery gate**: `send` resolves every device on
+  the frame into `device_ids` when `--devices` is absent — an unbound nudge
+  never renders on any screen (the app's "Show on: All devices" default).
+- Naive `--at` timestamps store as UTC; pass `Z`/offset-aware times. Send-now
+  stamps now+2s so the frame's poll cursor cannot skip it.
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user
   agents may get 403 on some routes — prefer driving the binary.
 
