@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.5.1"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -3159,9 +3159,20 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
             .Some(ids) => ids
             .None => return 1,
         }
+        // Send-now stamps now + 2s: the frame polls on its own schedule, and
+        // an exact-now timestamp is already behind the poll cursor by the time
+        // the request lands, so the nudge never renders (verified live). The
+        // tiny forward lean keeps it inside the poller's next window.
         let deliver_at = match optional_str(args, "--at") {
             .Some(t) => t
-            .None => std.time.format_datetime_utc(std.time.utc(std.sys.Clock.wall())),
+            .None => {
+                let soon = try {
+                    std.time.add(std.sys.Clock.wall(), std.time.seconds(2))?
+                } catch {
+                    std.Overflow { .. } => std.sys.Clock.wall(),
+                }
+                std.time.format_rfc3339(soon)
+            }
         }
         let from_label = optional_str(args, "--from-label")
         let device_ids: Vec<str> = []
@@ -4118,5 +4129,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.5.0"
+    assert VERSION == "0.5.1"
 }
