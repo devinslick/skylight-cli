@@ -8,3 +8,10 @@ test "skill command surfaces every section" {
     std.test.assert_msg(TROUBLESHOOTING_MD.contains("# Troubleshooting"), "TROUBLESHOOTING_MD heading")
     std.test.assert_msg(SKILL_MD.contains("skill auth"), "SKILL_MD mentions skill auth")
 }
+
+test "race retry fires only for invalid_grant with a moved chain" {
+    std.test.assert_msg(skylight_cli.race_retry_warranted("token refresh failed with HTTP 400: invalid_grant: The provided authorization grant is invalid", "rt-laptop", "rt-old"), "moved chain retries")
+    std.test.assert_msg(!skylight_cli.race_retry_warranted("token refresh failed with HTTP 400: invalid_grant: ...", "rt-old", "rt-old"), "same chain does not retry")
+    std.test.assert_msg(!skylight_cli.race_retry_warranted("token refresh failed with HTTP 400: invalid_grant: ...", "", "rt-old"), "empty store does not retry")
+    std.test.assert_msg(!skylight_cli.race_retry_warranted("token refresh failed with HTTP 503: upstream", "rt-laptop", "rt-old"), "non-invalid_grant does not retry")
+}

@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.4.2"
+pub const VERSION: str = "0.4.3"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -347,10 +347,39 @@ fn stored_tokens() -> Option<skylight_cli.tokens.TokenStore> needs { std.sys.Std
     }
 }
 
+/// True when a failed refresh should be retried against the re-read store:
+/// the server said invalid_grant (a consumed chain) AND the store now holds
+/// a different refresh token (another machine rotated it; sync landed it).
+fn race_retry_warranted(detail: str, stored_refresh: str, used_refresh: str) -> bool {
+    detail.contains("invalid_grant") && stored_refresh.len() > 0 && stored_refresh != used_refresh
+}
+
 /// The refresh half of the frames cascade: one refresh-token grant, the
 /// rotated pair persisted back to disk, the fresh access token returned.
+/// On invalid_grant the store is re-read once first — the shared-store
+/// rotation race means another machine may have refreshed while our copy
+/// was one generation behind; if sync already landed the newer chain, the
+/// retry succeeds and the command never surfaces the failure.
 fn refreshed_tokens(move refresh_token: str, move device_fingerprint: str, move path: str) -> skylight_cli.tokens.TokenStore needs { std.sys.Fs, http.Client } fails { skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
-    let fresh = skylight_cli.signin.refresh_tokens(refresh_token, device_fingerprint.clone())?
+    let fresh = try {
+        skylight_cli.signin.refresh_tokens(refresh_token.clone(), device_fingerprint.clone())?
+    } catch {
+        skylight_cli.signin.SignInError.Auth { detail: d } => {
+            let reread = skylight_cli.tokens.load(path)
+            match reread {
+                .Some(st) => {
+                    if race_retry_warranted(d, st.refresh_token, refresh_token) {
+                        skylight_cli.signin.refresh_tokens(st.refresh_token, device_fingerprint.clone())?
+                    } else {
+                        fail skylight_cli.signin.SignInError.Auth { detail: d }
+                    }
+                }
+                .None => fail skylight_cli.signin.SignInError.Auth { detail: d },
+            }
+        }
+        skylight_cli.signin.SignInError.Network { detail: d2 } => fail skylight_cli.signin.SignInError.Network { detail: d2 },
+        _ => fail skylight_cli.signin.SignInError.Network { detail: "token refresh failed unexpectedly" },
+    }
     let rotated = skylight_cli.tokens.TokenStore.build(fresh.access_token, fresh.refresh_token, device_fingerprint)
     skylight_cli.tokens.save(path, rotated)?
     rotated
@@ -3761,5 +3790,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.4.2"
+    assert VERSION == "0.4.3"
 }
