@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.5.1"
+pub const VERSION: str = "0.5.2"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -1647,15 +1647,24 @@ fn resolve_category_refs(st: skylight_cli.tokens.TokenStore, move fid: str, frag
     .Some(out)
 }
 
-/// Same as resolve_category_refs but against member categories only —
-/// the nudge recipients (a profile row is not a valid recipient id).
+/// Nudge recipients are the PROFILE categories (the named people the UI's
+/// Send To checkboxes bind to) — verified live: member-email categories
+/// create fine but show unchecked in the app and never render. Profile rows
+/// are the ones whose label carries no email address.
 fn resolve_category_refs_no_profiles(st: skylight_cli.tokens.TokenStore, move fid: str, frags: Vec<str>, noun: str) -> Option<Vec<str>> needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let out: Vec<str> = []
     for i in 0..frags.len() {
         let frag = (frags.get_cloned(i) ?? "")
-        let rows = op_calendar_categories(st, fid.clone(), false)?
-        let refs = refs_from_categories(rows)
-        let hit = resolve_ref_or_fail(refs, frag, noun)?
+        let rows = op_calendar_categories(st, fid.clone(), true)?
+        let profiles: Vec<RefRow> = []
+        for j in 0..rows.len() {
+            let r = (rows.get_cloned(j) ?? skylight_cli.calendar.CategoryRow { id: "", name: .None, label: .None, color: .None })
+            let label = (r.label ?? (r.name ?? ""))
+            if !label.contains("@") {
+                profiles.push(RefRow { id: r.id, label: label })
+            }
+        }
+        let hit = resolve_ref_or_fail(profiles, frag, noun)?
         match hit {
             .Some(id) => out.push(id)
             .None => return .None,
@@ -4129,5 +4138,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.5.1"
+    assert VERSION == "0.5.2"
 }
