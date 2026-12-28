@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.5.2"
+pub const VERSION: str = "0.5.3"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -3184,6 +3184,9 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
             }
         }
         let from_label = optional_str(args, "--from-label")
+        // Show on: the UI default is ALL devices — and an unbound nudge
+        // never renders on any screen (verified live: missing device_ids is
+        // exactly why CLI sends showed unchecked "Show on" and stayed dark).
         let device_ids: Vec<str> = []
         let drefs = flag_values(args, "--devices")
         if drefs.len() > 0u64 {
@@ -3195,6 +3198,12 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
                     .Some(id) => device_ids.push(id)
                     .None => return 1,
                 }
+            }
+        } else {
+            let rows = op_devices_get(st.clone(), fid.clone())?
+            for i in 0..rows.len() {
+                let r = (rows.get_cloned(i) ?? skylight_cli.devices.DeviceRow { id: "", attrs: skylight_cli.devices.DeviceAttrs { role: .None, brightness: .None, slideshow_speed: .None, sleep_mode_on: .None, currently_sleeping: .None } })
+                device_ids.push(r.id)
             }
         }
         let rrule = rrule_from_flag(optional_str(args, "--every"))
@@ -4138,5 +4147,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.5.2"
+    assert VERSION == "0.5.3"
 }
