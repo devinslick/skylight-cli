@@ -1,59 +1,70 @@
-# Nudges (text messages) — discovered wire contract, NOT yet implemented
+# Messages (nudges) — implemented wire contract + the open delivery question
 
-Status: the API contract below is verified against the live account
-(net-zero create/read/delete cycles), but the CLI has no `nudges` noun yet.
-Implement it as the next domain noun; this file is the spec. The web app
-labels the feature "Messages" (URL slug `/calendar/<fid>/nudges`) — do NOT
-confuse it with the photo feed: on the wire, photos live at `/messages`
-and nudges at `/nudges`, so the CLI keeps `messages` = photo feed and adds
-`nudges` as the new noun (nouns stay 1:1 with API resources).
+Status: shipped as the `messages` noun (v0.5.0+, user-facing naming per
+Devin — CLI nouns follow Skylight's app labels, not wire slugs; the photo
+feed moved to `photos`). Create/read/edit/delete all work against the live
+account. **Open question: the frame never renders API-created nudges** —
+everything below is verified except the final render trigger.
 
-## Wire contract (all verified)
+## Wire contract (all verified live)
 
-- `GET /api/frames/{fid}/nudges?after=ISO&before=ISO` — windowed list;
-  BOTH bounds required (`After is required.` / `Before is required.` 422
-  otherwise). Recurring nudges expand into one row per occurrence (same
-  parent id, different `deliver_at`) — like calendar event instances, but
-  WITHOUT unique instance ids.
-- `POST /api/frames/{fid}/nudges` — minimum accepted payload:
-  `{"category_ids": [<member-category ids>], "body": "text",
-  "deliver_at": "ISO with offset"}` → 200 + the document. Recipients are
-  the SAME member category ids stars/rewards use (`--category`).
-- Optional create fields: `from` (sender label string), `device_ids`
-  ([device ids] = the form's "Show on"; omitted = all devices), `rrule`
-  (RRULE string) + `recurring_until` (date) for repeats.
-- `voice_kind` defaults to `kirk_voice` (Read Aloud ON). `"voice_kind":
-  null` in the payload is a hard 500 — the OFF value is unknown; discover
-  it with one create→PATCH→delete cycle before wiring a `--voice` flag.
-- `PATCH /api/frames/{fid}/nudges/{id}` — expected but UNVERIFIED (the
-  first probe bundle 500'd on `voice_kind: null` before reaching PATCH).
-- `DELETE /api/frames/{fid}/nudges/{id}` — 200; deletes the nudge AND all
-  recurring instances (no instance-level delete exists).
-- Document shape: `{data: {id, type: "nudge", attributes: {id, body,
-  deliver_at, rrule, recurring_until, voice_kind, recurring, audio_url},
-  relationships: {categories: {data: [{id, type: "category"}]}}}}`.
-- `audio_url` exists (voice notes) — the upload endpoint is undiscovered;
-  out of v1 scope. Same for the "Need an Idea?" suggestion service.
+- `GET /api/frames/{fid}/nudges?after=ISO&before=ISO` — windowed list, both
+  bounds required (422 `After is required.` otherwise). Recurring series
+  expand to per-occurrence rows sharing the parent id (no unique instance
+  ids). The server expands past `recurring_until` to the window end — the
+  list shows the window, not the series end.
+- `POST /api/frames/{fid}/nudges` — minimum:
+  `{category_ids: [...], body, deliver_at}` → 200 + single-object `data`
+  echo (the LIST doc wraps an array — decode create/edit echoes with a
+  single-object doc).
+- Recipients: category ids. BOTH kinds bind the UI's Send To checkbox
+  (verified) — the CLI resolves the named profile rows (label carries no
+  email address), matching the app's people picker.
+- `from` (label string), `device_ids` ([ids]), `rrule` + `recurring_until`,
+  `sender_category_id` (profile category id = the From binding) all accepted
+  on create (200). `voice_kind`: `kirk_voice` (default, Read Aloud ON),
+  `parent_voice`, `silent` (= OFF; `null`/`"none"`/`"off"` are hard 500s).
+- The app's own zod schema (mined from its JS bundle) carries
+  `all_profiles: bool` and `all_devices: bool` on create — the UI's "Show
+  on: All devices" default.
+- `PATCH .../nudges/{id}` — verified (body, voice_kind, rrule:null clears a
+  series, device_ids accepted). `DELETE` — removes the nudge and every
+  recurring instance.
+- Naive `deliver_at` (no offset) stores as UTC — pass `Z`/offset-aware or
+  you schedule in the past.
+- `audio_url` is SERVER-SYNTHESIZED TTS for read-aloud nudges (populated
+  after create — no client upload). Voice-note upload + "Need an Idea?" are
+  still undiscovered.
 
-## Proposed verb set (pending approval → implement)
+## The open delivery question
 
-- `nudges` — verb screen (the read needs a window)
-- `nudges list --from D --to D [--raw]` — deliver_at, to-names, body,
-  recurring marker; instances expanded per-row
-- `nudges send <text> --to <member-ref>[,...] [--at TS] [--from-label S]
-  [--devices <ref,...>] [--every daily|weekly|RRULE] [--until D]
-  [--voice on|off]` — `--at` omitted delivers now; `--to` REQUIRED (no
-  default recipient for family-facing sends)
-- `nudges edit <id> [...]`, `nudges show <id>`, `nudges delete <id>`
+API-created nudges store, appear in the UI list, but **never render on the
+frame and produce zero rows in the deliveries ledger**
+(`GET /nudge_deliveries?after&before` — the render event log). UI-created
+messages deliver instantly (delivery rows carry `nudge_id: null` — the
+UI's Send Now may not even go through this resource).
+
+Ruled out live, one probe each: member-vs-profile recipient categories,
+`sender_category_id`, `device_ids` on create and PATCH, `all_devices: true`
+(app-schema field), `Skylight-Api-Version` header + the SPA's UA/Origin,
+PATCH-after-create, timing (exact-now vs +2s vs explicit future). The UI's
+checkbox-check DID fire an already-due nudge instantly, so the server CAN
+deliver on demand for that session. Next evidence source: a HAR capture of
+a real web-app send (the create POST + any second call it makes).
 
 ## Discovery technique (reusable)
 
 - The 422 error body IS the schema: POST `{}` and feed each
-  `"X is required."` field back until accepted — nothing is created on 422.
-  Bisect optional fields one variant at a time; 500s also create nothing.
-- BUT every ACCEPTED probe creates a live object. A bisect over five
-  optional fields creates one nudge per accepted variant — purge by LISTING
-  and deleting every row carrying a probe marker (`"CLI probe — ignore"`),
-  never by the first captured id; capturing one id orphans the rest.
-- `null` for an enum-ish optional field (`voice_kind: null`) is a hard 500,
-  not a 422 — omit the key entirely when probing.
+  `"X is required."` field back until accepted — nothing is created on 422,
+  and 500s also create nothing. But every ACCEPTED probe creates a live
+  object: purge by LISTING and deleting every row with the probe marker,
+  never by the first captured id.
+- The web app is an Expo SPA — its JS bundles carry the full zod request
+  schemas. GET the welcome page, take the `index-*.js` bundle, and grep for
+  the resource name (`nudge`) — the schema objects list every accepted field
+  including ones the wire silently ignores (`all_devices`), the enum values
+  (`kirk_voice`/`parent_voice`/`silent`), and the response shapes. Lazy
+  route chunks live under `/_expo/static/js/web/` listed in a `"paths"` map
+  inside the main bundle.
+- The deliveries ledger (`GET /nudge_deliveries`) is the render-event log —
+  check it (not the screen) to test whether any create actually delivered.

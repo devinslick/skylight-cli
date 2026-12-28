@@ -70,6 +70,12 @@ exits `0` on success and `1` on failure.
   case-insensitive name fragments (`lists items grocery` → the Grocery
   List). Ambiguous fragments print candidates and exit 1; chores are the
   exception (raw occurrence ids — see [references/reading.md](references/reading.md)).
+- **Nouns follow Skylight's user-facing labels**, not wire slugs: the app
+calls text messages "Messages" (wire: `/nudges`) and the photo stream
+"Photos" (wire: `/messages`) — the CLI matches the labels. When adding a
+noun, also touch every hardcoded list: `is_noun` (missing it silently
+routes the noun to the banner), `noun_verb_words`, the dispatch chain,
+`verb_synopsis`, the help wall, and the banner's top-level words.
 - **Range reads use `--from/--to`** (ISO dates); calendar times render UTC
   unless `--tz` is given.
 - **Tokens are secrets.** They live `0600` in the token store and are never
@@ -88,10 +94,13 @@ exits `0` on success and `1` on failure.
   named profile categories the UI's Send To checkboxes bind to.
   `--voice off` maps to the wire value `silent` (`null` is rejected with a
   500).
-- **Device binding is the delivery gate**: the wire flag is
-  `all_devices: true` (found in the app's own schema — plain `device_ids` on
-  create is silently ignored, which is why unbound sends never render).
-  `send` sets it by default; `--devices` narrows to named screens.
+- **Device binding: API-created messages store but never render.** The
+app's schema carries `all_devices`/`all_profiles` booleans (send sets
+`all_devices: true` by default; `--devices` narrows), and plain
+`device_ids` on create is silently ignored — but even with every field and
+the SPA's exact headers, API-created nudges produce no delivery and never
+render (the UI's checkbox-check does, instantly). Open question with the
+full ruled-out matrix: [references/nudges-api.md](references/nudges-api.md).
 - Naive `--at` timestamps store as UTC; pass `Z`/offset-aware times. Send-now
   stamps now+2s so the frame's poll cursor cannot skip it.
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user

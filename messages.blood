@@ -82,13 +82,15 @@ fn quoted(s: str) -> str {
 }
 
 fn push_id_list(mut out: std.bytes.Bytes, ids: Vec<str>) {
+    // the wire requires STRING ids — numeric ids for devices are silently
+    // dropped server-side (the binding simply never happens)
     out.push_str("[")
     for i in 0..ids.len() {
         let id = (ids.get_cloned(i) ?? "")
         if i > 0u64 {
             out.push_str(", ")
         }
-        out.push_str(id)
+        out.push_str(quoted(id))
     }
     out.push_str("]")
 }

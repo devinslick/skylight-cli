@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.5.4"
+pub const VERSION: str = "0.5.5"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -4147,5 +4147,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.5.4"
+    assert VERSION == "0.5.5"
 }

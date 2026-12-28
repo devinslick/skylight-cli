@@ -68,6 +68,12 @@ synced tree — the atomic-rename replace breaks symlinks.
 
 ## Diagnosing for real
 
+- **Parse a user-supplied capture (HAR) before probing the wire.** When wire
+  behavior mismatches the app, the capture names the exact field in one
+  read; a speculative probe costs a live-account object per variant and
+  still guesses. HAR files may save under a truncated or different name —
+  search by `*.har` and mtime, and check the browser's download manager if
+  the expected path is empty.
 - `--help` at any level prints the current grammar without touching the API.
 - Failures print one human line and exit 1; success prints data and exits 0.
   Scripts can rely on exit codes.
@@ -77,3 +83,7 @@ synced tree — the atomic-rename replace breaks symlinks.
 - When the API's shape surprises you, fetch the same endpoint with
   `messages show <id>` / `devices show` and compare against the decoder's
   assumptions before patching.
+- **API-created messages (nudges) store but never render** — open question,
+  full ruled-out matrix and next evidence source in
+  [nudges-api.md](nudges-api.md). Don't re-run the ruled-out probes; go
+  straight to the HAR diff.
