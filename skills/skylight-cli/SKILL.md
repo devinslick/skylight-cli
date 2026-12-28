@@ -88,9 +88,10 @@ exits `0` on success and `1` on failure.
   named profile categories the UI's Send To checkboxes bind to.
   `--voice off` maps to the wire value `silent` (`null` is rejected with a
   500).
-- **Device binding is the delivery gate**: `send` resolves every device on
-  the frame into `device_ids` when `--devices` is absent — an unbound nudge
-  never renders on any screen (the app's "Show on: All devices" default).
+- **Device binding is the delivery gate**: the wire flag is
+  `all_devices: true` (found in the app's own schema — plain `device_ids` on
+  create is silently ignored, which is why unbound sends never render).
+  `send` sets it by default; `--devices` narrows to named screens.
 - Naive `--at` timestamps store as UTC; pass `Z`/offset-aware times. Send-now
   stamps now+2s so the frame's poll cursor cannot skip it.
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user

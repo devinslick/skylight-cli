@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.5.3"
+pub const VERSION: str = "0.5.4"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -410,14 +410,14 @@ fn op_messages_show(st: skylight_cli.tokens.TokenStore, move fid: str, move mid:
     r
 }
 
-fn op_messages_send(st: skylight_cli.tokens.TokenStore, move fid: str, move body: str, move deliver_at: str, move category_ids: Vec<str>, move from_label: Option<str>, move device_ids: Vec<str>, move rrule: Option<str>, move recurring_until: Option<str>, move voice_kind: Option<str>) -> MessageRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+fn op_messages_send(st: skylight_cli.tokens.TokenStore, move fid: str, move body: str, move deliver_at: str, move category_ids: Vec<str>, move from_label: Option<str>, move all_devices: bool, move device_ids: Vec<str>, move rrule: Option<str>, move recurring_until: Option<str>, move voice_kind: Option<str>) -> MessageRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let path = skylight_cli.tokens.default_path()
     let r = try {
-        send_message(st.access_token.clone(), fid.clone(), body.clone(), deliver_at.clone(), category_ids.clone(), from_label.clone(), device_ids.clone(), rrule.clone(), recurring_until.clone(), voice_kind.clone())?
+        send_message(st.access_token.clone(), fid.clone(), body.clone(), deliver_at.clone(), category_ids.clone(), from_label.clone(), all_devices, device_ids.clone(), rrule.clone(), recurring_until.clone(), voice_kind.clone())?
     } catch {
         skylight_cli.api.ApiError.Auth { .. } => {
             let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
-            send_message(fresh.access_token, fid, body, deliver_at, category_ids, from_label, device_ids, rrule, recurring_until, voice_kind)?
+            send_message(fresh.access_token, fid, body, deliver_at, category_ids, from_label, all_devices, device_ids, rrule, recurring_until, voice_kind)?
         }
         _ => ?,
     }
@@ -3223,7 +3223,7 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
         } else {
             Option<str>.Some(voice)
         }
-        let row = op_messages_send(st, fid.clone(), text.clone(), deliver_at.clone(), cats, from_label, device_ids, rrule, until, voice_opt)?
+        let row = op_messages_send(st, fid.clone(), text.clone(), deliver_at.clone(), cats, from_label, device_ids.len() == 0u64, device_ids, rrule, until, voice_opt)?
         let names = category_names(st, fid.clone())?
         let who = member_names_for(mut names, row.category_ids)
         say("message ${row.id} → ${who} at ${row.deliver_at}: ${row.body}")?
@@ -4147,5 +4147,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.5.3"
+    assert VERSION == "0.5.4"
 }

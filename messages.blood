@@ -190,7 +190,7 @@ pub fn get_message(token: str, frame_id: str, id: str) -> MessageRow needs { htt
 
 /// Send now or schedule. `voice_kind`: .Some("kirk_voice") reads aloud,
 /// .Some("silent") does not; .None uses Skylight's default (read aloud).
-pub fn send_message(move token: str, frame_id: str, body: str, deliver_at: str, category_ids: Vec<str>, from_label: Option<str>, device_ids: Vec<str>, rrule: Option<str>, recurring_until: Option<str>, voice_kind: Option<str>) -> MessageRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+pub fn send_message(move token: str, frame_id: str, body: str, deliver_at: str, category_ids: Vec<str>, from_label: Option<str>, all_devices: bool, device_ids: Vec<str>, rrule: Option<str>, recurring_until: Option<str>, voice_kind: Option<str>) -> MessageRow needs { http.Client } fails { skylight_cli.api.ApiError } {
     let fid = skylight_cli.devices.checked_id(frame_id.clone())?
     if body.len() == 0 {
         fail skylight_cli.api.ApiError.Api { detail: "the message body is required" }
@@ -215,9 +215,13 @@ pub fn send_message(move token: str, frame_id: str, body: str, deliver_at: str, 
         }
         .None => {},
     }
-    if device_ids.len() > 0u64 {
-        out.push_str(", \"device_ids\": ")
-        push_id_list(mut out, device_ids)
+    if all_devices {
+        out.push_str(", \"all_devices\": true")
+    } else {
+        if device_ids.len() > 0u64 {
+            out.push_str(", \"device_ids\": ")
+            push_id_list(mut out, device_ids)
+        }
     }
     match rrule {
         .Some(r) => {

@@ -19,7 +19,7 @@ test "messages list parses rows and member categories" {
 test "messages send posts the full wire shape" {
     let echo = "{\"data\":{\"id\":\"1\",\"type\":\"nudge\",\"attributes\":{\"body\":\"x\",\"deliver_at\":\"d\"},\"relationships\":{\"categories\":{\"data\":[]}}}}"
     provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/api/frames/5377413/nudges" }, nudge_reply(echo)))) } {
-        let r = send_message("t", "5377413", "hello", "2026-12-29T09:00:00", ["20971109"], .Some("Devin"), ["5669988"], .Some("FREQ=DAILY"), .None, .Some("silent"))?
+        let r = send_message("t", "5377413", "hello", "2026-12-29T09:00:00", ["20971109"], .Some("Devin"), false, ["5669988"], .Some("FREQ=DAILY"), .None, .Some("silent"))?
         std.test.assert_eq_str("id", r.id, "1")
     }
 }
