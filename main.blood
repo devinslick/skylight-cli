@@ -2,7 +2,7 @@ namespace skylight_cli
 
 /// The release version — single source for the banner, the version command,
 /// and the User-Agent headers.
-pub const VERSION: str = "0.5.5"
+pub const VERSION: str = "0.5.6"
 
 // ── help: the three disclosure levels + the full wall ──
 
@@ -126,7 +126,7 @@ fn verb_synopsis(noun: str, verb: str) -> str {
         match verb {
             "" => "usage: skylight-cli messages --from D --to D\n"
             "list" => "usage: skylight-cli messages list --from D --to D [--raw]\n"
-            "send" => "usage: skylight-cli messages send <text> --to <member>[,...] [--at TS] [--from-label S] [--devices <ref,...>] [--every daily|weekly|RRULE] [--until D] [--voice on|off]\n"
+            "send" => "usage: skylight-cli messages send <text> (--to <member>[,...] | --everyone) [--at TS] [--from-label S] [--devices <ref,...>] [--every daily|weekly|RRULE] [--until D] [--voice on|off]\n"
             "edit" => "usage: skylight-cli messages edit <message-id> [--body S] [--at TS] [--from-label S] [--every ...|--none] [--until D] [--voice on|off]\n"
             "show" => "usage: skylight-cli messages show <message-id>\n"
             "delete" => "usage: skylight-cli messages delete <message-id>\n"
@@ -3159,14 +3159,20 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
             say(verb_synopsis("messages", "send"))?
             return 1
         }
+        let everyone = has_flag(args, "--everyone")
         let tos = flag_values(args, "--to")
-        if tos.len() == 0u64 {
-            say("messages send needs at least one --to recipient")?
+        if tos.len() == 0u64 && !everyone {
+            say("messages send needs --to <member> or --everyone")?
             return 1
         }
-        let cats = match resolve_category_refs_no_profiles(st.clone(), fid.clone(), tos, "member")? {
-            .Some(ids) => ids
-            .None => return 1,
+        let cats = if everyone {
+            let empty: Vec<str> = []
+            empty
+        } else {
+            match resolve_category_refs_no_profiles(st.clone(), fid.clone(), tos, "member")? {
+                .Some(ids) => ids
+                .None => return 1,
+            }
         }
         // Send-now stamps now + 2s: the frame polls on its own schedule, and
         // an exact-now timestamp is already behind the poll cursor by the time
@@ -3188,7 +3194,7 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
         // never renders on any screen (verified live: missing device_ids is
         // exactly why CLI sends showed unchecked "Show on" and stayed dark).
         let device_ids: Vec<str> = []
-        let drefs = flag_values(args, "--devices")
+        let drefs = if everyone { [] } else { flag_values(args, "--devices") }
         if drefs.len() > 0u64 {
             let rows = op_devices_get(st.clone(), fid.clone())?
             let refs = refs_from_devices(rows)
@@ -3199,7 +3205,7 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
                     .None => return 1,
                 }
             }
-        } else {
+        } else if !everyone {
             let rows = op_devices_get(st.clone(), fid.clone())?
             for i in 0..rows.len() {
                 let r = (rows.get_cloned(i) ?? skylight_cli.devices.DeviceRow { id: "", attrs: skylight_cli.devices.DeviceAttrs { role: .None, brightness: .None, slideshow_speed: .None, sleep_mode_on: .None, currently_sleeping: .None } })
@@ -4147,5 +4153,5 @@ test "number and pad helpers behave" {
     assert opt_str_cell(.None) == "-"
     assert opt_i64_cell(.Some(3)) == "3"
     assert opt_bool_cell(.Some(false)) == "false"
-    assert VERSION == "0.5.5"
+    assert VERSION == "0.5.6"
 }

@@ -13,6 +13,23 @@
 The access token expires (~1 h). A single silent refresh per expiry is the
 designed flow.
 
+## Driving a browser login by hand (when the API token can't do the job)
+
+- **Repeated `/auth/session` password POSTs from one IP soft-lock with Rails
+  500s** (no rate-limit status — the server just 500s). After ~6 attempts,
+  stop retrying for several minutes; a login from the user's real browser is
+  unaffected, so hand the interactive login to them instead of burning
+  attempts.
+- **The SPA strips the `?code=` from the address bar** after an OAuth
+  redirect (it consumes the code and navigates to `/`). To catch the
+  authorization code: DevTools → Network open FIRST (Preserve log), then
+  open the authorize URL — the redirect chain shows the `/welcome?code=...`
+  request; right-click → Copy → Copy link address.
+- Gmail-delivered MFA codes can be read by the agent via gmcli, but gmcli's
+  own OAuth dies independently (`invalid_grant` — stale refresh token; fix:
+  `gmcli accounts remove <email>` then re-add via the background+xdg-open
+  flow). When gmcli is down, the user relays codes from their inbox.
+
 ## HTTP-layer failures
 
 - **403 Forbidden on scripted requests** — Skylight's WAF fingerprint-blocks

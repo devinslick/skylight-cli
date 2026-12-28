@@ -110,6 +110,16 @@ Details in the references. When something misbehaves, check
 [references/troubleshooting.md](references/troubleshooting.md) before
 assuming a bug.
 
+## Iterating on behavior
+
+For iterative live testing, build locally and skip the release cycle:
+`blood build -o ~/.local/bin/skylight-cli` takes seconds and the very next
+command runs the new binary. Probe on the real account, iterate until the
+behavior is verified — cut a release only for proven fixes (the laptop then
+syncs via self-update, which is the one thing a local build cannot do).
+Tagging an unverified guess burns a version and ships a maybe-bug to the
+release channel.
+
 ## Maintaining the repo
 
 The skill markdown in this directory is the source of truth for the

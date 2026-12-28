@@ -59,9 +59,10 @@ fn full_url(move path: str, params: Vec<Pair>) -> str fails { ApiError } {
 }
 
 fn execute(move req: http.ClientRequest, what: str) -> http.ClientResponse needs { http.Client } fails { ApiError } {
-    let with_ua = add_str_header(req, "User-Agent", "skylight-cli/${skylight_cli.VERSION}")?
+    let with_ua = add_str_header(req, "User-Agent", "SkylightMobile (web)")?
+    let with_ver = add_str_header(with_ua, "Skylight-Api-Version", "2026-12-14")?
     let resp = try {
-        http.Client.execute(with_ua)?
+        http.Client.execute(with_ver)?
     } catch {
         e => fail ApiError.Network { detail: "${what} failed: ${std.text.show(e)}" },
     }
