@@ -59,6 +59,8 @@ skylight-cli rewards redeem <reward-id> --category 1234567
 skylight-cli rewards unredeem <reward-id>
 skylight-cli rewards delete <reward-id>
 skylight-cli taskbox add "Weed the garden" --points 3
+skylight-cli taskbox edit <item-id> --summary "Weed the front garden"
+skylight-cli taskbox delete <item-id>
 ```
 
 `redeem` enforces the balance rule server-side: "Not enough points to redeem
@@ -75,8 +77,12 @@ skylight-cli recipes delete <recipe-id>
 skylight-cli recipes to-list <recipe-id>                 # ingredients → grocery list
 ```
 
-`meals sit` has no delete verb (the API doesn't expose one) — don't create
-test sittings you can't remove.
+A sitting can be removed from its date:
+`DELETE /meals/sittings/{id}/instances/{date}` (the id is the one the create
+echoed — its `data` is an array, take the first row; the bare
+`/meals/sittings/{id}` is 404, not routed). It 404s on recurring parent rows
+whose instance date differs — delete only ids your own create echoed. The
+create itself requires the recipe (omitting it 422s) and refuses `summary`.
 
 ## Messages (nudges) — text to the frame screens
 
@@ -111,9 +117,9 @@ urls are publicly fetchable — the download path carries no credentials.
 2. Writes: create → verify with the matching read → delete → verify gone.
    Show the before/after in your report.
 3. `stars give`/`take` must be paired (net zero on balances).
-4. Never test against `devices sleep` (blanks the family's screen),
-   `messages delete` (destroys real photos), or `meal sit`/`taskbox add`
-   (no delete verbs exist — orphans).
+4. Never test against `devices sleep` (blanks the family's screen) or
+   `messages delete` (destroys real photos); `taskbox add` and `meal sit`
+   both have cleanup verbs now — create → verify → delete, always.
 5. The API enforces business rules with 4xx + human messages ("Not enough
    points to redeem reward.", "Category ids is required.") — surface them
    verbatim; they're the truth, not errors to work around.

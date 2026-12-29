@@ -48,10 +48,10 @@ Nouns own domains; verbs are consistent across nouns:
 | `points` | balances | — |
 | `stars` | noun help | `give` `take` |
 | `rewards` | the shop | `add` `edit` `delete` `redeem` `unredeem` |
-| `taskbox` | items | `add` |
+| `taskbox` | items | `add` `edit` `delete` |
 | `meals` | noun help | `categories` `sit` (the page read takes `--from/--to`) |
 | `recipes` | the box | `show` `add` `edit` `delete` `to-list` |
-| `messages` | verb screen | `list` `send` `edit` `show` `delete` — text to the frame screens (Skylight's "Messages"/nudges): `send <text> --to <member> [--at TS] [--every daily|RRULE] [--voice on|off] [--devices refs] [--from-label S]` |
+| `messages` | verb screen | `list` `send` `edit` `show` `delete` `deliveries` — text to the frame screens (Skylight's "Messages"/nudges): `send <text> --to <member> [--at TS] [--every daily|RRULE] [--voice on|off] [--devices refs] [--from-label S]`; `deliveries` reads the render ledger |
 | `devices` | the frames | `show` `set` `sleep` `alarms` `alarm` |
 | `albums` `photos` `avatars` `colors` | raw documents | `photos show/delete/download` · `avatars download` |
 
@@ -88,6 +88,7 @@ routes the noun to the banner), `noun_verb_words`, the dispatch chain,
   need at least one `--category`.
 - `photos download` and the feed walk need the module's default page
   token; an empty page token serves a different page.
+- `taskbox add` sends a FLAT body (`{summary, reward_points, ...}`) — the JSON:API envelope is refused 422, and the stars key is `reward_points` (a `points` key is silently ignored). `taskbox edit`/`delete` close the orphan problem.
 - `messages delete` on a recurring message removes the whole series; the
   listing expands series into per-occurrence rows sharing the parent id.
 - `messages send --to` takes people fragments ("tabi"); recipients are the
