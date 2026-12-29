@@ -27,7 +27,7 @@ fn noun_screen(noun: str) -> str {
         "devices" => "skylight-cli devices — screens, buddies and alarms\n  devices                                        the devices (id role brightness slideshow sleep)\n  devices set <device-ref> [--brightness N]      change device settings\n  devices sleep <device-ref> on|off              sleep or wake a screen now\n  devices alarms <device-ref>                    the alarms on a buddy\n  devices alarm <device-ref> <alarm-id>          edit one alarm\n"
         "albums" => "skylight-cli albums — photo albums (raw JSON document)\n  albums                                         the albums on the frame\n"
         "photos" => "skylight-cli photos — the photo/message feed (raw JSON document)\n  photos [--page-token T]                        the feed, one page\n  photos show <message-id>                       one upload's attributes\n  photos delete <message-id>                     delete one upload\n"
-        "messages" => "skylight-cli messages — text messages to the frames (nudges)\n  messages list --from D --to D                  scheduled and sent messages\n  messages send <text> --to <member> [--at TS]   send now, or schedule / repeat\n  messages edit <message-id> [flags]             change one message\n  messages show <message-id>                     one message's details\n  messages delete <message-id>                   delete (a series goes whole)\n"
+        "messages" => "skylight-cli messages — text messages to the frames (nudges)\n  messages list --from D --to D                  scheduled and sent messages\n  messages send <text> --to <member> [--at TS]   send now, or schedule / repeat\n  messages edit <message-id> [flags]             change one message\n  messages show <message-id>                     one message's details\n  messages delete <message-id>                   delete (a series goes whole)\n  messages deliveries --from D --to D            the render ledger (what actually displayed)\n"
         "avatars" => "skylight-cli avatars — avatar options (raw JSON document)\n  avatars                                        the avatar options\n"
         "colors" => "skylight-cli colors — the colour palette (raw JSON document)\n  colors                                         the palette\n"
         _ => banner(),
@@ -130,6 +130,7 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "edit" => "usage: skylight-cli messages edit <message-id> [--body S] [--at TS] [--from-label S] [--every ...|--none] [--until D] [--voice on|off]\n"
             "show" => "usage: skylight-cli messages show <message-id>\n"
             "delete" => "usage: skylight-cli messages delete <message-id>\n"
+            "deliveries" => "usage: skylight-cli messages deliveries [--from D] [--to D] [--raw]\n"
             _ => "",
         }
     } else if noun == "photos" {
@@ -830,6 +831,13 @@ fn window_around(move today: std.time.Date) -> (str, str) {
     let from = std.time.format_date(std.time.add_days(today, -7))
     let to = std.time.format_date(std.time.add_days(today, 180))
     (from, to)
+}
+
+/// The deliveries ledger rejects windows longer than 62 days (wire-verified
+/// 2026-12-29) — the no-flag default stays far inside that.
+fn default_ledger_window() -> (str, str) needs { std.sys.Clock } {
+    let today = std.time.utc(std.sys.Clock.wall()).date
+    (std.time.format_date(std.time.add_days(today, -30)), std.time.format_date(std.time.add_days(today, 7)))
 }
 
 fn default_window() -> (str, str) needs { std.sys.Clock } {
@@ -3291,6 +3299,29 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
         }
         op_messages_delete(st, fid.clone(), mid.clone())?
         say("deleted ${mid} (a recurring series goes whole)")?
+        return 0
+    }
+    if verb == "deliveries" {
+        // the ledger rejects windows longer than 62 days — default well
+        // inside it (explicit bounds pass through; the 422 names the cap)
+        let (from, to) = match optional_str(args, "--from") {
+            .Some(f) => (f, (optional_str(args, "--to") ?? default_window().1))
+            .None => default_ledger_window(),
+        }
+        if has_flag(args, "--raw") {
+            let text = skylight_cli.api.get_json(skylight_cli.rewards.frame_path(fid, "/nudge_deliveries?after=${from}T00:00:00Z&before=${to}T23:59:59Z")?, [], st.access_token.clone(), "messages deliveries")?
+            render_doc(text)?
+            return 0
+        }
+        let rows = list_deliveries(st.access_token.clone(), fid.clone(), "${from}T00:00:00Z", "${to}T23:59:59Z")?
+        say("deliveries (what actually rendered):")?
+        for i in 0..rows.len() {
+            let r = (rows.get_cloned(i) ?? DeliveryRow { id: "", body: "", deliver_at: "", voice: "" })
+            say("  ${r.deliver_at}  ${r.id}  ${r.body} (${r.voice})")?
+        }
+        if rows.len() == 0u64 {
+            say("  (none in the window)")?
+        }
         return 0
     }
     say(verb_synopsis("messages", verb.clone()))?

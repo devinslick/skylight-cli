@@ -94,13 +94,14 @@ routes the noun to the banner), `noun_verb_words`, the dispatch chain,
   named profile categories the UI's Send To checkboxes bind to.
   `--voice off` maps to the wire value `silent` (`null` is rejected with a
   500).
-- **Device binding: API-created messages store but never render.** The
-app's schema carries `all_devices`/`all_profiles` booleans (send sets
-`all_devices: true` by default; `--devices` narrows), and plain
-`device_ids` on create is silently ignored — but even with every field and
-the SPA's exact headers, API-created nudges produce no delivery and never
-render (the UI's checkbox-check does, instantly). Open question with the
-full ruled-out matrix: [references/nudges-api.md](references/nudges-api.md).
+- **Delivery is solved (2026-12-28): messages render with audio** — the
+  gate is the client-identity headers (`SkylightMobile (web)` UA +
+  `Skylight-Api-Version: 2026-12-14` + Origin/Referer) on the `/nudge*`
+  routes, and the payload contract: string `device_ids`, always-present
+  `all_devices`/`all_profiles`, `sender_category_id` carried. The CLI sends
+  all of this; other clients must too. Debug: `messages deliveries` is the
+  render ledger — no row for a sent message means the gate, a row means
+  targeting. Full contract: [references/nudges-api.md](references/nudges-api.md).
 - Naive `--at` timestamps store as UTC; pass `Z`/offset-aware times. Send-now
   stamps now+2s so the frame's poll cursor cannot skip it.
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user

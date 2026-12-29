@@ -1,10 +1,11 @@
-# Messages (nudges) — implemented wire contract + the open delivery question
+# Messages (nudges) — implemented wire contract
 
 Status: shipped as the `messages` noun (v0.5.0+, user-facing naming per
 Devin — CLI nouns follow Skylight's app labels, not wire slugs; the photo
 feed moved to `photos`). Create/read/edit/delete all work against the live
-account. **Open question: the frame never renders API-created nudges** —
-everything below is verified except the final render trigger.
+account, and **delivery is solved**: messages render on the frame with
+audio, verified through the deliveries ledger (2026-12-28, skylight-cli
+0.5.6+).
 
 ## Wire contract (all verified live)
 
@@ -36,21 +37,38 @@ everything below is verified except the final render trigger.
   after create — no client upload). Voice-note upload + "Need an Idea?" are
   still undiscovered.
 
-## The open delivery question
+## The delivery gate (settled 2026-12-28)
 
-API-created nudges store, appear in the UI list, but **never render on the
-frame and produce zero rows in the deliveries ledger**
-(`GET /nudge_deliveries?after&before` — the render event log). UI-created
-messages deliver instantly (delivery rows carry `nudge_id: null` — the
-UI's Send Now may not even go through this resource).
+A message renders only when the request carries the **client-identity
+headers** the web app sends — this is the whole gate:
 
-Ruled out live, one probe each: member-vs-profile recipient categories,
-`sender_category_id`, `device_ids` on create and PATCH, `all_devices: true`
-(app-schema field), `Skylight-Api-Version` header + the SPA's UA/Origin,
-PATCH-after-create, timing (exact-now vs +2s vs explicit future). The UI's
-checkbox-check DID fire an already-due nudge instantly, so the server CAN
-deliver on demand for that session. Next evidence source: a HAR capture of
-a real web-app send (the create POST + any second call it makes).
+```
+User-Agent: SkylightMobile (web)
+Skylight-Api-Version: 2026-12-14
+Origin: https://ourskylight.com
+Referer: https://ourskylight.com/
+```
+
+Byte-identical creates delivered on time WITH these headers (immediate,
+person-targeted and scheduled) and sat unrendered — accepted 200, listed,
+zero ledger rows — WITHOUT them. The default client identity for every
+other route stays the spec's `2026-05-01` stamp under a browser-grade UA;
+only the `/nudge*` routes carry the gate (skylight-cli api.blood routes on
+`/nudge` in the URL).
+
+The payload shape is its own silent-drop contract (each verified by probe):
+
+- `device_ids` must be an array of **strings** — numeric ids are dropped
+  server-side (200, no `devices` relationship, never renders).
+- `all_devices` / `all_profiles` booleans are ALWAYS present (even
+  `false`); hybrid shapes with missing booleans never render.
+- `sender_category_id` is always carried (`null` when unset).
+- `voice_kind` is `kirk_voice | parent_voice | silent` — anything else,
+  including null, is HTTP 500.
+
+Debug rule: a created message that never rendered → check the
+deliveries ledger first. No row = the delivery gate (the headers). A row =
+look at the `devices`/`recipient_category_ids` targeting.
 
 ## Discovery technique (reusable)
 

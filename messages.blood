@@ -373,6 +373,63 @@ pub fn delete_message(move token: str, frame_id: str, id: str) -> str needs { ht
     text
 }
 
+pub struct DeliveryRow {
+    pub id: str
+    pub body: str
+    pub deliver_at: str
+    pub voice: str
+}
+
+@derive(std.Json)
+struct DeliveryAttrs {
+    body: Option<str>
+    deliver_at: Option<str>
+    voice_kind: Option<str>
+}
+
+@derive(std.Json)
+struct DeliveryResource {
+    id: Option<str>
+    attributes: Option<DeliveryAttrs>
+}
+
+@derive(std.Json)
+struct DeliveriesDoc {
+    data: Option<Vec<DeliveryResource>>
+}
+
+/// The deliveries ledger — the wire's record of what actually rendered.
+/// A sent message with no row here was gated (client-identity headers); a
+/// row with empty targeting means the recipient/device binding failed.
+pub fn list_deliveries(move token: str, frame_id: str, move after: str, move before: str) -> Vec<DeliveryRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "fetching the deliveries ledger"
+    let fid = skylight_cli.devices.checked_id(frame_id.clone())?
+    let text = skylight_cli.api.get_json(skylight_cli.rewards.frame_path(fid, "/nudge_deliveries?after=${after}&before=${before}")?, [], token, what)?
+    let doc = try {
+        std.json.decode<DeliveriesDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON deliveries response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    let out: Vec<DeliveryRow> = []
+    let none = DeliveryResource { id: .None, attributes: .None }
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? none)
+        let id = match item.id {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let attrs = (item.attributes ?? DeliveryAttrs { body: .None, deliver_at: .None, voice_kind: .None })
+        out.push(DeliveryRow {
+            id: id,
+            body: (attrs.body ?? ""),
+            deliver_at: (attrs.deliver_at ?? ""),
+            voice: (attrs.voice_kind ?? ""),
+        })
+    }
+    out
+}
+
 /// `--every` sugar: daily/weekly/workdays expand; raw RRULE passthrough.
 pub fn rrule_from_flag(move v: Option<str>) -> Option<str> {
     match v {

@@ -59,10 +59,26 @@ fn full_url(move path: str, params: Vec<Pair>) -> str fails { ApiError } {
 }
 
 fn execute(move req: http.ClientRequest, what: str) -> http.ClientResponse needs { http.Client } fails { ApiError } {
-    let with_ua = add_str_header(req, "User-Agent", "SkylightMobile (web)")?
-    let with_ver = add_str_header(with_ua, "Skylight-Api-Version", "2026-12-14")?
+    // Client identity is a wire contract. Default: the spec's 2026-05-01
+    // stamp under a browser-grade UA. The Messages routes (/nudge*) carry
+    // their delivery gate — SkylightMobile UA + the 2026-12-14 stamp +
+    // Origin/Referer (verified 2026-12-28: byte-identical creates sit
+    // unrendered in the ledger without it, and deliver on time with it).
+    let is_messages = req.url.contains("/nudge")
+    let with_ua = if is_messages {
+        add_str_header(req, "User-Agent", "SkylightMobile (web)")?
+    } else {
+        add_str_header(req, "User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")?
+    }
+    let with_ver = add_str_header(with_ua, "Skylight-Api-Version", (if is_messages { "2026-12-14" } else { "2026-05-01" }))?
+    let gated = if is_messages {
+        let with_origin = add_str_header(with_ver, "Origin", "https://ourskylight.com")?
+        add_str_header(with_origin, "Referer", "https://ourskylight.com/")?
+    } else {
+        with_ver
+    }
     let resp = try {
-        http.Client.execute(with_ver)?
+        http.Client.execute(gated)?
     } catch {
         e => fail ApiError.Network { detail: "${what} failed: ${std.text.show(e)}" },
     }

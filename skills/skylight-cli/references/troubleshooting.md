@@ -100,7 +100,7 @@ synced tree — the atomic-rename replace breaks symlinks.
 - When the API's shape surprises you, fetch the same endpoint with
   `messages show <id>` / `devices show` and compare against the decoder's
   assumptions before patching.
-- **API-created messages (nudges) store but never render** — open question,
-  full ruled-out matrix and next evidence source in
-  [nudges-api.md](nudges-api.md). Don't re-run the ruled-out probes; go
-  straight to the HAR diff.
+- **A message that stores but never rendered** — check the deliveries
+  ledger first (`messages deliveries`): no row means the delivery gate
+  (client-identity headers), a row means targeting. The full gate contract
+  and debug rule: [nudges-api.md](nudges-api.md).
