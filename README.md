@@ -13,14 +13,27 @@ willing to treat as experimental. The hardened Python client
 production-grade sibling; this repo is where the same wire knowledge meets a
 new language.
 
+## The Skylight clients
+
+Three clients of one wire. Its contract — an OpenAPI spec with per-operation
+provenance, per-domain digests and a conformance matrix across all three —
+lives with the Python SDK, and the other two are checked against it.
+
+| Repo | What it is | Status |
+|---|---|---|
+| [devinslick/skylight-api](https://github.com/devinslick/skylight-api) | The Python SDK (`pip install skylight_api`): aiohttp-native, typed, refuses locally where the wire fails silently — and the wire spec itself. | Beta, 0.x |
+| [MegaTheLEGEND/skylight_calendar](https://github.com/MegaTheLEGEND/skylight_calendar) | The Home Assistant integration (HACS): calendar events, chores, meals, lists, stars, Task Box, device settings and photo upload as entities and actions. | Maintained, 3.x |
+| **[devinslick/skylight-cli](https://github.com/devinslick/skylight-cli)** | The terminal client, written in Blood: a noun-verb surface at parity with the SDK, names instead of ids, tokens that renew silently, an agent skill embedded in the binary. | Pre-alpha, personal use |
+
 ## Status
 
-v0.4.0 — the CLI surface is a noun-verb hierarchy at parity with the Python
-client across the non-media domains (calendar events CRUD, lists and items,
+v0.5.7 — the CLI surface is a noun-verb hierarchy at parity with the Python
+SDK across the non-media domains (calendar events CRUD, lists and items,
 chores with completions, star points and rewards, the task box, meals and
-recipes, device settings and alarms) plus image downloads
-(`messages download`, `avatars download`) and a verified self-updater.
-Media upload is out of scope for v1.
+recipes, device settings and alarms), plus Messages — text to the frame's
+screens, sent with the delivery gate the SDK also sends — image downloads
+(`photos download`, `avatars download`) and a verified self-updater. Media
+upload is out of scope for v1.
 
 ## Installing & updating
 
