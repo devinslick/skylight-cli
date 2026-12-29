@@ -9,11 +9,12 @@ namespace skylight_cli.lists
 /// Wire notes (mirrors /repos/skylight-api/skylight_api/client.py 703-773):
 /// - list writes send FLAT bodies — `label`/`kind`/`color` at the top level.
 ///   A JSON:API envelope reads as blank fields (422, wire-verified upstream).
-/// - list_item writes are flat too: `label`, plus `completed` — list_items
-///   spell the done flag "completed" (chores use "complete"; do not unify).
-/// - updates on the wire use PUT; this module sends the same flat payloads
-///   with PATCH because the shared api layer exposes PATCH (Rails routes
-///   PATCH and PUT to the same update action).
+/// - list_item writes are flat too: `label`, plus `status` — an item's done
+///   state is the string "completed"/"pending" (chores spell it "complete";
+///   do not unify). A `completed` bool key is silently ignored by the server.
+/// - updates: the web app and both Python clients PUT; this module PATCHes.
+///   PATCH is wire-verified on lists, list_items (2026-12-28) and calendar
+///   events — a partial PATCH lands, so no PUT helper is needed.
 /// - `get_list_items` reads the single list with `include=list_items`, so the
 ///   items ride back in the JSON:API `included` member.
 /// - ids are guarded like the library's `_id()`: a hostile id (`../chores/1`)
@@ -63,7 +64,10 @@ struct SingleListDoc {
 @derive(std.Json)
 struct ItemAttrs {
     label: Option<str>
-    completed: Option<bool>
+    // the wire spells an item's finished state `status` (`pending` /
+    // `completed`); a `completed` bool key is an unknown field the server
+    // ignores on writes (verified 2026-12-28)
+    status: Option<str>
 }
 
 @derive(std.Json)
@@ -105,7 +109,7 @@ struct AddItemBody {
 @derive(std.Json)
 struct UpdateItemBody {
     label: str
-    completed: bool
+    status: str
 }
 
 /// Re-tag an api-layer error as this module's error, keeping the class so
@@ -206,16 +210,25 @@ fn strict_list_row(move res: ListResource, what: str) -> ListRow fails { ApiErro
     }
 }
 
+/// An item's wire state key is `status` ("pending"/"completed"); derive the
+/// client-side bool from it.
+fn item_is_done(status: Option<str>) -> bool {
+    match status {
+        .Some(v) => v == "completed",
+        .None => false,
+    }
+}
+
 fn loose_item_row(move res: ItemResource) -> Option<ItemRow> {
     let id = match res.id {
         .Some(v) => v,
         .None => return .None,
     }
-    let attrs = (res.attributes ?? ItemAttrs { label: .None, completed: .None })
+    let attrs = (res.attributes ?? ItemAttrs { label: .None, status: .None })
     .Some(ItemRow {
         id: id,
         label: (attrs.label ?? ""),
-        completed: (attrs.completed ?? false),
+        completed: item_is_done(attrs.status),
     })
 }
 
@@ -224,11 +237,11 @@ fn strict_item_row(move res: ItemResource, what: str) -> ItemRow fails { ApiErro
         .Some(v) => v,
         .None => fail no_data(what),
     }
-    let attrs = (res.attributes ?? ItemAttrs { label: .None, completed: .None })
+    let attrs = (res.attributes ?? ItemAttrs { label: .None, status: .None })
     ItemRow {
         id: id,
         label: (attrs.label ?? ""),
-        completed: (attrs.completed ?? false),
+        completed: item_is_done(attrs.status),
     }
 }
 
@@ -337,14 +350,18 @@ pub fn add_list_item(move token: str, move frame_id: str, move list_id: str, mov
     strict_item_row(res, what)?
 }
 
-/// Update an item's label and completed flag (flat body, wire attribute
-/// spelling is `completed`).
+/// Update an item's label and finished state. The wire's completion key is
+/// `status` (`"completed"` / `"pending"`), PATCH-verified 2026-12-28 — a
+/// `completed: true` bool is an unknown field the server silently drops.
 pub fn update_list_item(move token: str, move frame_id: str, move list_id: str, move item_id: str, move label: str, move completed: bool) -> ItemRow needs { http.Client } fails { ApiError } {
     let what = "updating the list item"
     let fid = checked_id(frame_id, what)?
     let lid = checked_id(list_id, what)?
     let iid = checked_id(item_id, what)?
-    let body = std.json.encode(UpdateItemBody { label: label, completed: completed })
+    let body = std.json.encode(UpdateItemBody {
+        label: label,
+        status: (if completed { "completed" } else { "pending" }),
+    })
     let text = api_patch(skylight_cli.api.JsonWrite {
         path: "/api/frames/${fid}/lists/${lid}/list_items/${iid}",
         token: token,

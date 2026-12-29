@@ -17,7 +17,7 @@ fn lists_doc() -> str {
 }
 
 fn list_detail_doc() -> str {
-    "{\"data\": {\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Groceries\", \"kind\": \"shopping\", \"color\": \"#A8D4D3\"}}, \"included\": [{\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Milk\", \"completed\": false}}, {\"id\": \"i2\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Eggs\", \"completed\": true}}]}"
+    "{\"data\": {\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Groceries\", \"kind\": \"shopping\", \"color\": \"#A8D4D3\"}}, \"included\": [{\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Milk\", \"status\": \"pending\"}}, {\"id\": \"i2\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Eggs\", \"status\": \"completed\"}}]}"
 }
 
 fn created_list_doc() -> str {
@@ -29,11 +29,11 @@ fn updated_list_doc() -> str {
 }
 
 fn created_item_doc() -> str {
-    "{\"data\": {\"id\": \"i9\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Bread\", \"completed\": false}}}"
+    "{\"data\": {\"id\": \"i9\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Bread\", \"status\": \"pending\"}}}"
 }
 
 fn updated_item_doc() -> str {
-    "{\"data\": {\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Oat milk\", \"completed\": true}}}"
+    "{\"data\": {\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Oat milk\", \"status\": \"completed\"}}}"
 }
 
 test "list rows keep the label, kind and color and ignore unknown attributes" {
@@ -244,9 +244,10 @@ test "list write bodies are flat and carry exactly the wire keys" {
     assert add_body.contains("\"label\"")
     assert !add_body.contains("\"completed\"")
     assert !add_body.contains("\"quantity\"")
-    let item_body = std.json.encode(UpdateItemBody { label: "Oat milk", completed: true })
+    let item_body = std.json.encode(UpdateItemBody { label: "Oat milk", status: "completed" })
     assert item_body.contains("\"label\"")
-    assert item_body.contains("\"completed\"")
+    assert item_body.contains("\"status\"")
+    assert !item_body.contains("\"completed\":")
     let update_body = std.json.encode(UpdateListBody { label: "Weekly shop", kind: "to_do", color: "#F5C26B" })
     assert update_body.contains("\"label\"")
     assert update_body.contains("\"kind\"")
