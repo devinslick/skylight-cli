@@ -401,8 +401,11 @@ fn build_redeem_body(category_id: Option<str>) -> str {
 /// on the wire — the reference docstring says so): all four attribute keys
 /// always present, `null` for unset strings and points.
 fn build_task_box_body(summary: str, emoji_icon: Option<str>, routine: bool, reward_points: Option<i64>) -> str {
+    // FLAT body — the JSON:API envelope this used to send 422s on the wire
+    // ("Summary can't be blank", audit 2026-12-29); the flat key for stars
+    // is reward_points (a "points" key is ignored).
     let out = std.bytes.Bytes.new()
-    out.push_str("{\"data\": {\"type\": \"task_box_item\", \"attributes\": {\"summary\": ")
+    out.push_str("{\"summary\": ")
     out.push_str(quoted(summary))
     out.push_str(", \"emoji_icon\": ")
     if emoji_icon is .Some(e) {
@@ -422,7 +425,7 @@ fn build_task_box_body(summary: str, emoji_icon: Option<str>, routine: bool, rew
     } else {
         out.push_str("null")
     }
-    out.push_str("}}}")
+    out.push_str("}")
     finish(out)
 }
 
@@ -781,8 +784,8 @@ pub fn get_task_box(move token: str, frame_id: str) -> Vec<TaskBoxRow> needs { h
     parse_task_box(text, "task box")?
 }
 
-/// Add an unscheduled item to the frame's task box (JSON:API envelope —
-/// unverified on the wire; the reference docstring says so).
+/// Add an unscheduled item to the frame's task box (flat body — the
+/// JSON:API envelope this once sent is refused 422; audit 2026-12-29).
 pub fn create_task_box_item(move token: str, frame_id: str, summary: str, emoji_icon: Option<str>, routine: bool, reward_points: Option<i64>) -> TaskBoxRow needs { http.Client } fails { skylight_cli.api.ApiError } {
     let path = frame_path(frame_id, "/task_box/items")?
     let body = build_task_box_body(summary, emoji_icon, routine, reward_points)
@@ -793,4 +796,29 @@ pub fn create_task_box_item(move token: str, frame_id: str, summary: str, emoji_
         what: "task box item create"
     })?
     parse_one_task_box(text, "task box item create")?
+}
+
+/// Edit a Task Box item — flat PUT, wire-verified 2026-12-29 (200).
+pub fn update_task_box_item(move token: str, frame_id: str, item_id: str, summary: str, emoji_icon: Option<str>, routine: bool, reward_points: Option<i64>) -> TaskBoxRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = skylight_cli.devices.checked_id(frame_id.clone())?
+    let iid = skylight_cli.devices.checked_id(item_id.clone())?
+    let path = frame_path(fid, "/task_box/items/${iid}")?
+    let body = build_task_box_body(summary, emoji_icon, routine, reward_points)
+    let text = skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: body
+        what: "task box item edit"
+    })?
+    parse_one_task_box(text, "task box item edit")?
+}
+
+/// Delete a Task Box item — replies 204 (wire-verified 2026-12-29).
+/// True means the server accepted the delete.
+pub fn delete_task_box_item(move token: str, frame_id: str, item_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let fid = skylight_cli.devices.checked_id(frame_id.clone())?
+    let iid = skylight_cli.devices.checked_id(item_id.clone())?
+    let path = frame_path(fid, "/task_box/items/${iid}")?
+    skylight_cli.api.delete_json(path, token, "task box item delete")?
+    true
 }

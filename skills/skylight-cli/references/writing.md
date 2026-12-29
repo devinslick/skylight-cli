@@ -26,18 +26,20 @@ events (`--rrule`) pass through to the wire but are rarely needed.
 ```shell
 skylight-cli lists add --label "Hardware store"          # kind defaults to shopping
 skylight-cli lists items grocery add --label "2x4 studs"
-skylight-cli lists items grocery edit-item 240078369 --done true
-skylight-cli lists items grocery rm 240078369
-skylight-cli lists delete 6515086
+skylight-cli lists items grocery edit-item 2222222 --done true
+skylight-cli lists items grocery rm 2222222
+skylight-cli lists delete 1111111
 ```
 
-Known defect (unfixed): `edit-item --done` may silently drop the completed
-flag on some list kinds — verify with `lists items <ref>` after editing.
+The completion key is `status` (`"completed"`/`"pending"`, wire-verified
+2026-12-28 — a `completed: true` bool is silently ignored); `--done true`
+ticks for real now. PATCH is accepted on lists and items (verified same
+day), so the CLI's PATCH verb is correct as-is.
 
 ## Chores
 
 ```shell
-skylight-cli chores add "Trash" --start 2026-12-27 --category 20971109
+skylight-cli chores add "Trash" --start 2026-12-27 --category 1234567
 skylight-cli chores done <chore-id> --on 2026-12-27      # awards points
 skylight-cli chores undone <chore-id>                    # revokes the points
 skylight-cli chores edit <chore-id> --summary "New text"
@@ -50,10 +52,10 @@ points earned. Chore ids are the composite ids shown by `chores list`.
 ## Stars, rewards, task box
 
 ```shell
-skylight-cli stars give 5 --member 20971109
-skylight-cli stars take 5 --member 20971109              # negative delta
-skylight-cli rewards add "Movie night" --points 20 --category 20971109
-skylight-cli rewards redeem <reward-id> --category 20971109
+skylight-cli stars give 5 --member 1234567
+skylight-cli stars take 5 --member 1234567              # negative delta
+skylight-cli rewards add "Movie night" --points 20 --category 1234567
+skylight-cli rewards redeem <reward-id> --category 1234567
 skylight-cli rewards unredeem <reward-id>
 skylight-cli rewards delete <reward-id>
 skylight-cli taskbox add "Weed the garden" --points 3
@@ -66,7 +68,7 @@ balance returns to its starting value.
 ## Meals & recipes
 
 ```shell
-skylight-cli meals sit 2026-12-27 dinner --recipe 65284310
+skylight-cli meals sit 2026-12-27 dinner --recipe 4444444
 skylight-cli recipes add "New recipe" --category <slot-id>
 skylight-cli recipes edit <recipe-id> --summary "Renamed"
 skylight-cli recipes delete <recipe-id>

@@ -216,6 +216,6 @@ test "the redeem body compacts and unredeem stays empty" {
     std.test.assert_eq_str("member redeem", build_redeem_body(.Some("9")), "{\"category_id\": \"9\"}")
 }
 
-test "the task box item body keeps the JSON:API envelope" {
-    std.test.assert_eq_str("task box body", build_task_box_body("Dishes", .None, false, .Some(5)), "{\"data\": {\"type\": \"task_box_item\", \"attributes\": {\"summary\": \"Dishes\", \"emoji_icon\": null, \"routine\": false, \"reward_points\": 5}}}")
+test "the task box item body is flat (the envelope is refused 422)" {
+    std.test.assert_eq_str("task box body", build_task_box_body("Dishes", .None, false, .Some(5)), "{\"summary\": \"Dishes\", \"emoji_icon\": null, \"routine\": false, \"reward_points\": 5}")
 }

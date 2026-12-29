@@ -22,7 +22,7 @@ skylight-cli calendar sources       # connected calendars (gmail, ...)
 - Times render UTC by default; `--tz` re-renders.
 - Recurring events appear as per-instance rows with composite ids
   (`<series>-<epoch>`); the window filter works on instance time.
-- Member labels embed a color hash (`tabi.slick@gmail.com: #51b749`) — that
+- Member labels embed a color hash (`someone@gmail.com: #51b749`) — that
   label IS the assignment target name.
 
 ## Lists & items
@@ -30,7 +30,7 @@ skylight-cli calendar sources       # connected calendars (gmail, ...)
 ```shell
 skylight-cli lists                  # id label kind color
 skylight-cli lists items grocery    # "grocery" resolves to the Grocery List
-skylight-cli lists items 6515086    # ids work too
+skylight-cli lists items 1111111    # ids work too
 ```
 
 Item ids are plain integers. An empty list prints `none`.
@@ -88,6 +88,7 @@ image is not exposed by Skylight's API** — nothing reports it.
 ```shell
 skylight-cli messages list --from 2026-12-01 --to 2027-01-31 [--raw]
 skylight-cli messages show <message-id>
+skylight-cli messages deliveries [--from D --to D]  # the render ledger
 ```
 
 Rows: id, deliver_at (UTC), recipient member names, a `(repeats)` marker,

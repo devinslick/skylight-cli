@@ -21,7 +21,7 @@ fn noun_screen(noun: str) -> str {
         "points" => "skylight-cli points — star balances\n  points                                         star balance per family member\n"
         "stars" => "skylight-cli stars — move stars between accounts\n  stars give <n> --member <ref>                  give stars to one member\n  stars take <n> --member <ref>                  take stars away\n"
         "rewards" => "skylight-cli rewards — the reward shelf\n  rewards                                        the rewards (id name points redeemed)\n  rewards add <name> --points N                  create a reward\n  rewards edit <reward-ref> [--points N]         edit a reward\n  rewards delete <reward-ref>                    remove a reward\n  rewards redeem <reward-ref> [--category ref]   spend points on a reward\n  rewards unredeem <reward-ref>                  cancel a redemption\n"
-        "taskbox" => "skylight-cli taskbox — unscheduled task templates\n  taskbox                                        the task box\n  taskbox add <summary> [--points N]             add a task template\n"
+        "taskbox" => "skylight-cli taskbox — unscheduled task templates\n  taskbox                                        the task box\n  taskbox add <summary> [--points N]             add a task template\n  taskbox edit <item-ref> [--summary S]          change one\n  taskbox delete <item-ref>                      remove one (closes the orphan gap)\n"
         "meals" => "skylight-cli meals — sittings, slots and recipes\n  meals --from D --to D                          the meals page for a window\n  meals categories                               the meal slots\n  meals sit <date> <category-ref> [--recipe ref]  schedule a meal into a slot\n"
         "recipes" => "skylight-cli recipes — the recipe box\n  recipes                                        the recipes (id summary)\n  recipes show <recipe-ref>                      one recipe\n  recipes add <summary> --category <ref>         create a recipe\n  recipes edit <recipe-ref> [--summary S]        edit a recipe\n  recipes delete <recipe-ref>                    remove a recipe\n  recipes to-list <recipe-ref>                   add its ingredients to the grocery list\n"
         "devices" => "skylight-cli devices — screens, buddies and alarms\n  devices                                        the devices (id role brightness slideshow sleep)\n  devices set <device-ref> [--brightness N]      change device settings\n  devices sleep <device-ref> on|off              sleep or wake a screen now\n  devices alarms <device-ref>                    the alarms on a buddy\n  devices alarm <device-ref> <alarm-id>          edit one alarm\n"
@@ -91,6 +91,8 @@ fn verb_synopsis(noun: str, verb: str) -> str {
     } else if noun == "taskbox" {
         match verb {
             "add" => "usage: skylight-cli taskbox add <summary> [--emoji E] [--routine] [--points N]\n"
+            "edit" => "usage: skylight-cli taskbox edit <item-ref> [--summary S] [--emoji E] [--routine] [--points N]\n"
+            "delete" => "usage: skylight-cli taskbox delete <item-ref>\n"
             _ => "",
         }
     } else if noun == "meals" {
@@ -793,6 +795,15 @@ fn refs_from_recipes(rows: Vec<skylight_cli.meals.RecipeRow>) -> Vec<RefRow> {
     let out: Vec<RefRow> = []
     for i in 0..rows.len() {
         let r = (rows.get_cloned(i) ?? skylight_cli.meals.RecipeRow { id: "", summary: "", description: .None, meal_category_id: .None })
+        out.push(RefRow { id: r.id, label: r.summary })
+    }
+    out
+}
+
+fn refs_from_taskbox(rows: Vec<skylight_cli.rewards.TaskBoxRow>) -> Vec<RefRow> {
+    let out: Vec<RefRow> = []
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.rewards.TaskBoxRow { id: "", summary: "", emoji_icon: "", routine: false, reward_points: .None })
         out.push(RefRow { id: r.id, label: r.summary })
     }
     out
@@ -2669,8 +2680,51 @@ fn rewards_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
 
 fn taskbox_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
-    if verb.len() > 0 && !verb.starts_with("-") && verb != "add" {
+    if verb.len() > 0 && !verb.starts_with("-") && verb != "add" && verb != "edit" && verb != "delete" {
         return unknown_verb("taskbox", verb)?
+    }
+    if verb == "edit" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("taskbox", "edit"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_taskbox_get(st, fid.clone())?
+        let refs = refs_from_taskbox(rows)
+        let .Some(iid) = resolve_ref_or_fail(refs, frag, "task box item")? else { return 1 }
+        let summary = optional_str(args, "--summary") ?? "task"
+        let fpoints = flag(args, "--points")
+        let reward_points: Option<i64> = if !fpoints.present {
+            .None
+        } else {
+            match i64_of(fpoints.value) {
+                .Some(n) => .Some(n)
+                .None => {
+                    say(verb_synopsis("taskbox", "edit"))?
+                    return 1
+                }
+            }
+        }
+        let row = op_taskbox_edit(st, fid, iid.clone(), summary, optional_str(args, "--emoji"), has_flag(args, "--routine"), reward_points)?
+        render_taskbox_one(row)?
+        return 0
+    }
+    if verb == "delete" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("taskbox", "delete"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_taskbox_get(st, fid.clone())?
+        let refs = refs_from_taskbox(rows)
+        let .Some(iid) = resolve_ref_or_fail(refs, frag, "task box item")? else { return 1 }
+        op_taskbox_delete(st, fid, iid.clone())?
+        say("deleted task box item ${iid}")?
+        return 0
     }
     if verb == "add" {
         let summary = arg_at(args, 2)
@@ -2701,6 +2755,34 @@ fn taskbox_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
     let rows = op_taskbox_get(st, fid)?
     render_taskbox(rows)?
     0
+}
+
+fn op_taskbox_edit(st: skylight_cli.tokens.TokenStore, move fid: str, move iid: str, move summary: str, move emoji: Option<str>, move routine: bool, move points: Option<i64>) -> skylight_cli.rewards.TaskBoxRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.rewards.update_task_box_item(st.access_token.clone(), fid.clone(), iid.clone(), summary.clone(), emoji, routine, points)?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.rewards.update_task_box_item(fresh.access_token, fid, iid, summary, emoji, routine, points)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_taskbox_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move iid: str) -> bool needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.rewards.delete_task_box_item(st.access_token.clone(), fid.clone(), iid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.rewards.delete_task_box_item(fresh.access_token, fid, iid)?
+        }
+        _ => ?,
+    }
+    r
 }
 
 fn meals_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
