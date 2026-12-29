@@ -51,7 +51,7 @@ Nouns own domains; verbs are consistent across nouns:
 | `taskbox` | items | `add` `edit` `delete` |
 | `meals` | noun help | `categories` `sit` (the page read takes `--from/--to`) |
 | `recipes` | the box | `show` `add` `edit` `delete` `to-list` |
-| `messages` | verb screen | `list` `send` `edit` `show` `delete` `deliveries` — text to the frame screens (Skylight's "Messages"/nudges): `send <text> --to <member> [--at TS] [--every daily|RRULE] [--voice on|off] [--devices refs] [--from-label S]`; `deliveries` reads the render ledger |
+| `messages` | the list's `--from/--to` synopsis | `list` `send` `edit` `show` `delete` `deliveries` — text to the frame screens (Skylight's "Messages"/nudges): `send <text> --to <member> [--at TS] [--every daily|RRULE] [--voice on|off] [--devices refs] [--from-label S]`; `deliveries` reads the render ledger |
 | `devices` | the frames | `show` `set` `sleep` `alarms` `alarm` |
 | `albums` `photos` `avatars` `colors` | raw documents | `photos show/delete/download` · `avatars download` |
 
@@ -81,6 +81,20 @@ routes the noun to the banner), `noun_verb_words`, the dispatch chain,
 - **Tokens are secrets.** They live `0600` in the token store and are never
   printed — not by `status`, not in errors, not by you.
 
+## Where the wire's truth lives
+
+The wire's source of truth is the OpenAPI spec in
+[devinslick/skylight-api](https://github.com/devinslick/skylight-api)
+(`skills/skylight-api/references/openapi.yaml`, every operation marked
+verified-live / captured / inferred, with per-domain digests beside it and a
+conformance matrix across the SDK, this CLI and the Home Assistant
+integration). The references below are the CLI's operating notes — how to
+drive the binary, what bit us. When a note and the spec disagree, the spec
+wins: settle the fact with a live probe, record it in the spec first, then
+correct the CLI. `docs/spec-audit.md` is the worked example — the 2026-12-29
+audit settled three PATCH disputes, found the `taskbox add` defect, and
+proved the Messages delivery gate that way.
+
 ## Hard-won gotchas
 
 - `recipes add` requires `--category` (the live API refuses categoryless
@@ -102,7 +116,9 @@ routes the noun to the banner), `noun_verb_words`, the dispatch chain,
   `all_devices`/`all_profiles`, `sender_category_id` carried. The CLI sends
   all of this; other clients must too. Debug: `messages deliveries` is the
   render ledger — no row for a sent message means the gate, a row means
-  targeting. Full contract: [references/nudges-api.md](references/nudges-api.md).
+  targeting. Full contract: the spec's `messages.md` digest in skylight-api
+  (see "Where the wire's truth lives"), with the probing notes in
+  [references/nudges-api.md](references/nudges-api.md).
 - Naive `--at` timestamps store as UTC; pass `Z`/offset-aware times. Send-now
   stamps now+2s so the frame's poll cursor cannot skip it.
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user
@@ -129,6 +145,8 @@ embedded `skill` text: after editing any file here, run
 `python3 tools/gen_skill_text.py` and commit both together — CI regenerates
 and fails on drift. Verify a published release with
 `python3 scripts/verify_release_assets.py vX.Y.Z` (header magic + the
-GitHub `digest` + the published `.sha256` sidecar, per asset). Contracts
-discovered from the live API but not yet implemented are recorded in
-[references/nudges-api.md](references/nudges-api.md).
+GitHub `digest` + the published `.sha256` sidecar, per asset). Contracts discovered live go into
+the spec first (see "Where the wire's truth lives"); routes the CLI
+deliberately leaves unimplemented are listed in `docs/spec-audit.md`.
+[references/nudges-api.md](references/nudges-api.md) keeps the Messages
+probing notes.
