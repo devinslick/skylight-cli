@@ -9,7 +9,7 @@ pub const VERSION: str = "0.5.7"
 /// Level 1: what `skylight-cli` prints with no arguments. The version banner,
 /// every top-level word with a few words of description, and nothing else.
 fn banner() -> str {
-    "skylight-cli ${VERSION} — the Skylight Calendar from your terminal.\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\n  login         sign in to Skylight (password + emailed code)\n  status        whether tokens are stored\n  frames        the frames on the account\n  calendar      events, members, source calendars\n  lists         shopping and to-do lists\n  chores        the chores feed and completions\n  points        star balances per member\n  stars         give or take stars\n  rewards       the reward shelf\n  taskbox       unscheduled task templates\n  meals         meal sittings, slots and recipes\n  recipes       the recipe box\n  devices       screens, buddies and alarms\n  albums        photo albums (raw JSON)\n  messages      the photo feed (raw JSON)\n  avatars       avatar options (raw JSON)\n  colors        the colour palette (raw JSON)\n  version       print the version\n  self-update   replace this binary from the latest release\n  help          the full command listing\n\nRun skylight-cli <command> for details; skylight-cli help for everything.\n"
+    "skylight-cli ${VERSION} — the Skylight Calendar from your terminal.\nPre-alpha language (Blood 0.0.23), experimental client, unaudited TLS underneath: for personal use only.\n\n  login         sign in to Skylight (password + emailed code)\n  status        whether tokens are stored\n  frames        the frames on the account\n  calendar      events, members, source calendars\n  lists         shopping and to-do lists\n  chores        the chores feed and completions\n  points        star balances per member\n  stars         give or take stars\n  rewards       the reward shelf\n  taskbox       unscheduled task templates\n  meals         meal sittings, slots and recipes\n  recipes       the recipe box\n  devices       screens, buddies and alarms\n  albums        photo albums (raw JSON)\n  photos        the photo feed (raw JSON)\n  messages      text messages to the frames (nudges)\n  avatars       avatar options (raw JSON)\n  colors        the colour palette (raw JSON)\n  version       print the version\n  self-update   replace this binary from the latest release\n  help          the full command listing\n\nRun skylight-cli <command> for details; skylight-cli help for everything.\n"
 }
 
 /// Level 2: `skylight-cli <noun>` — that noun's verbs, one line each.
@@ -230,21 +230,22 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("devices", "sleep"))
     out.push_str(verb_synopsis("devices", "alarms"))
     out.push_str(verb_synopsis("devices", "alarm"))
-    out.push_str("\nalbums, messages, avatars, colors — raw JSON documents:\n")
+    out.push_str("\nalbums, photos, avatars, colors — raw JSON documents:\n")
     out.push_str(verb_synopsis("albums", ""))
+    out.push_str(verb_synopsis("photos", ""))
+    out.push_str(verb_synopsis("photos", "show"))
+    out.push_str(verb_synopsis("photos", "delete"))
+    out.push_str(verb_synopsis("photos", "download"))
+    out.push_str(verb_synopsis("avatars", ""))
+    out.push_str(verb_synopsis("avatars", "download"))
+    out.push_str(verb_synopsis("colors", ""))
+    out.push_str("\nmessages — text to the frame's screens (the app's Messages; wire nudges):\n")
     out.push_str(verb_synopsis("messages", ""))
     out.push_str(verb_synopsis("messages", "list"))
     out.push_str(verb_synopsis("messages", "send"))
     out.push_str(verb_synopsis("messages", "edit"))
     out.push_str(verb_synopsis("messages", "show"))
     out.push_str(verb_synopsis("messages", "delete"))
-    out.push_str(verb_synopsis("photos", ""))
-    out.push_str(verb_synopsis("photos", "show"))
-    out.push_str(verb_synopsis("photos", "delete"))
-    out.push_str(verb_synopsis("avatars", ""))
-    out.push_str(verb_synopsis("avatars", "download"))
-    out.push_str(verb_synopsis("photos", "download"))
-    out.push_str(verb_synopsis("colors", ""))
     try {
         out.to_str()?
     } catch {
@@ -268,7 +269,6 @@ fn is_noun(word: str) -> bool {
         || word == "recipes"
         || word == "devices"
         || word == "albums"
-        || word == "photos"
         || word == "avatars"
         || word == "colors"
 }
@@ -4032,6 +4032,7 @@ test "banner names the top-level words and the nouns" {
     assert b.contains("recipes")
     assert b.contains("devices")
     assert b.contains("albums")
+    assert b.contains("photos")
     assert b.contains("messages")
     assert b.contains("avatars")
     assert b.contains("colors")
@@ -4041,8 +4042,8 @@ test "banner names the top-level words and the nouns" {
 
 test "the help wall carries every verb synopsis" {
     let wall = help_wall()
-    let nouns: Vec<str> = ["calendar", "lists", "chores", "points", "stars", "rewards", "taskbox", "meals", "recipes", "devices", "albums", "messages", "avatars", "colors"]
-    assert nouns.len() == 14
+    let nouns: Vec<str> = ["calendar", "lists", "chores", "points", "stars", "rewards", "taskbox", "meals", "recipes", "devices", "albums", "photos", "messages", "avatars", "colors"]
+    assert nouns.len() == 15
     for i in 0..nouns.len() {
         let n = (nouns.get_cloned(i) ?? "")
         assert wall.contains(n)
