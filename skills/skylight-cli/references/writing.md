@@ -44,6 +44,7 @@ skylight-cli chores done <chore-id> --on 2026-12-27      # awards points
 skylight-cli chores undone <chore-id>                    # revokes the points
 skylight-cli chores edit <chore-id> --summary "New text"
 skylight-cli chores delete <chore-id>
+skylight-cli chores move <chore-ref> before|after <neighbour-ref>
 ```
 
 `done`/`undone` move the member's star balance; the completion reply reports
@@ -101,6 +102,16 @@ or a raw RRULE; `--devices` narrows which screens show it (default: all);
 `--from-label` sets the sender line. **Net-zero caution:** a send-now
 appears on the real screen — for tests prefer `--at` in the future plus a
 prompt delete.
+
+## Albums
+
+```shell
+skylight-cli albums create "Beach 2026"
+skylight-cli albums rename <album-ref> "Beach 2026, edited"
+skylight-cli albums add <album-ref> --photo <photo-id>...   # album_ids plural on the wire
+skylight-cli albums remove <album-ref> --photo <photo-id>...
+skylight-cli albums delete <album-ref> --yes
+```
 
 ## Downloads
 

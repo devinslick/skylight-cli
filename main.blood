@@ -45,6 +45,10 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "delete" => "usage: skylight-cli calendar delete <event-ref>\n"
             "members" => "usage: skylight-cli calendar members [--no-profiles]\n"
             "sources" => "usage: skylight-cli calendar sources\n"
+            "member-add" => "usage: skylight-cli calendar member-add <label> --color <palette-hex>\n"
+            "member-edit" => "usage: skylight-cli calendar member-edit <member-ref> [--label S] [--color HEX]\n"
+            "member-delete" => "usage: skylight-cli calendar member-delete <member-ref> --yes\n"
+            "member-show" => "usage: skylight-cli calendar member-show <member-ref>\n"
             "countdowns" => "usage: skylight-cli calendar countdowns [--tz TZ]\n"
             "search" => "usage: skylight-cli calendar search <text>\n"
             "accounts" => "usage: skylight-cli calendar accounts\n"
@@ -127,6 +131,11 @@ fn verb_synopsis(noun: str, verb: str) -> str {
         }
     } else if noun == "albums" {
         match verb {
+            "create" => "usage: skylight-cli albums create <title>\n"
+            "rename" => "usage: skylight-cli albums rename <album-ref> <title>\n"
+            "delete" => "usage: skylight-cli albums delete <album-ref>\n"
+            "add" => "usage: skylight-cli albums add <album-ref> <photo-id>...\n"
+            "remove" => "usage: skylight-cli albums remove <album-ref> <photo-id>...\n"
             "" => "usage: skylight-cli albums\n"
             _ => "",
         }
@@ -195,6 +204,10 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("calendar", "countdowns"))
     out.push_str(verb_synopsis("calendar", "search"))
     out.push_str(verb_synopsis("calendar", "accounts"))
+    out.push_str(verb_synopsis("calendar", "member-add"))
+    out.push_str(verb_synopsis("calendar", "member-edit"))
+    out.push_str(verb_synopsis("calendar", "member-delete"))
+    out.push_str(verb_synopsis("calendar", "member-show"))
     out.push_str("\nlists — shopping and to-do lists:\n")
     out.push_str("  lists                                        the lists (id label kind color)\n")
     out.push_str(verb_synopsis("lists", "items"))
@@ -211,6 +224,9 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("chores", "done"))
     out.push_str(verb_synopsis("chores", "undone"))
     out.push_str(verb_synopsis("chores", "delete"))
+    out.push_str(verb_synopsis("chores", "search"))
+    out.push_str(verb_synopsis("chores", "all"))
+    out.push_str(verb_synopsis("chores", "move"))
     out.push_str("\npoints and stars:\n")
     out.push_str(verb_synopsis("points", ""))
     out.push_str(verb_synopsis("stars", "give"))
@@ -249,6 +265,11 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("devices", "alarm"))
     out.push_str("\nalbums, photos, avatars, colors — raw JSON documents:\n")
     out.push_str(verb_synopsis("albums", ""))
+    out.push_str(verb_synopsis("albums", "create"))
+    out.push_str(verb_synopsis("albums", "rename"))
+    out.push_str(verb_synopsis("albums", "delete"))
+    out.push_str(verb_synopsis("albums", "add"))
+    out.push_str(verb_synopsis("albums", "remove"))
     out.push_str(verb_synopsis("photos", ""))
     out.push_str(verb_synopsis("photos", "show"))
     out.push_str(verb_synopsis("photos", "delete"))
@@ -301,7 +322,7 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["items", "add", "edit", "delete", "add-item", "edit-item", "delete-item"]
     }
     if noun == "chores" {
-        return ["list", "add", "edit", "done", "undone", "delete"]
+        return ["list", "add", "edit", "done", "undone", "delete", "search", "all", "move"]
     }
     if noun == "stars" {
         return ["give", "take"]
@@ -1015,6 +1036,57 @@ fn op_lists_item_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move 
         _ => ?,
     }
     r
+}
+
+fn op_chores_search(st: skylight_cli.tokens.TokenStore, move fid: str, move q: str) -> Vec<skylight_cli.chores.ChoreRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.chores.search_chores(st.access_token.clone(), fid.clone(), q.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.chores.search_chores(fresh.access_token, fid, q)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_chores_all(st: skylight_cli.tokens.TokenStore, move fid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.chores.get_all_chores_raw(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.chores.get_all_chores_raw(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_chores_move(st: skylight_cli.tokens.TokenStore, move fid: str, move cid: str, move before: bool, move nid: str) -> bool needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.chores.move_chore(st.access_token.clone(), fid.clone(), cid.clone(), before, nid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.chores.move_chore(fresh.access_token, fid, cid, before, nid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn refs_from_chores(rows: Vec<skylight_cli.chores.ChoreRow>) -> Vec<RefRow> {
+    let out: Vec<RefRow> = []
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.chores.ChoreRow { id: "", summary: "", start: .None, assigned: [], up_for_grabs: false, completed: false, completed_on: .None })
+        out.push(RefRow { id: r.id, label: r.summary })
+    }
+    out
 }
 
 fn op_chores_get(st: skylight_cli.tokens.TokenStore, move fid: str, move after: str, move before: str) -> Vec<skylight_cli.chores.ChoreRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
@@ -2056,6 +2128,77 @@ fn render_recipe_one(r: skylight_cli.meals.RecipeRow) needs { std.sys.Stdio } fa
     if r.meal_category_id is .Some(v) { say("category: ${v}")? }
 }
 
+
+fn op_category_show(st: skylight_cli.tokens.TokenStore, move fid: str, move cid: str) -> skylight_cli.calendar.CategoryRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.get_category(st.access_token.clone(), fid.clone(), cid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.get_category(fresh.access_token, fid, cid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_category_doc(st: skylight_cli.tokens.TokenStore, move fid: str, move cid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.api.get_json("/api/frames/${fid}/categories/${cid}", [], st.access_token.clone(), "category fetch")?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.api.get_json("/api/frames/${fid}/categories/${cid}", [], fresh.access_token, "category fetch")?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_category_create(st: skylight_cli.tokens.TokenStore, move fid: str, move label: str, move color: str) -> skylight_cli.calendar.CategoryRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.create_category(st.access_token.clone(), fid.clone(), label.clone(), color.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.create_category(fresh.access_token, fid, label, color)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_category_update(st: skylight_cli.tokens.TokenStore, move fid: str, move cid: str, move label: str, move color: str) -> skylight_cli.calendar.CategoryRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.update_category(st.access_token.clone(), fid.clone(), cid.clone(), label.clone(), color.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.update_category(fresh.access_token, fid, cid, label, color)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_category_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move cid: str) -> bool needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.delete_category(st.access_token.clone(), fid.clone(), cid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.delete_category(fresh.access_token, fid, cid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
 fn op_calendar_countdowns(st: skylight_cli.tokens.TokenStore, move fid: str, move tz: str) -> Vec<skylight_cli.calendar.EventRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let path = skylight_cli.tokens.default_path()
     let r = try {
@@ -2168,6 +2311,68 @@ fn calendar_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
             let r = (rows.get_cloned(i) ?? skylight_cli.calendar.CalendarAccountRow { id: "", email: "", provider: "", active_calendars: 0i64 })
             say("${r.id}  ${r.email}  [${r.provider}]  (${r.active_calendars} calendars)")?
         }
+        return 0
+    }
+    if verb == "member-add" {
+        let label = arg_at(args, 2)
+        let color = (optional_str(args, "--color") ?? "")
+        if label.len() == 0 || color.len() == 0 {
+            say(verb_synopsis("calendar", "member-add"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let row = op_category_create(st, fid, label.clone(), color.clone())?
+        say("member ${row.id} created: ${row.label ?? row.name ?? ""} (${row.color ?? color})")?
+        return 0
+    }
+    if verb == "member-edit" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("calendar", "member-edit"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let cats = op_calendar_categories(st, fid.clone(), true)?
+        let crefs = refs_from_categories(cats)
+        let .Some(cid) = resolve_ref_or_fail(crefs, frag, "member")? else { return 1 }
+        let row = op_category_show(st, fid.clone(), cid.clone())?
+        let label = (optional_str(args, "--label") ?? row.label ?? row.name ?? "member")
+        let color = (optional_str(args, "--color") ?? row.color ?? "#2178AF")
+        let updated = op_category_update(st, fid, cid.clone(), label.clone(), color.clone())?
+        say("member ${updated.id} updated: ${updated.label ?? updated.name ?? label}")?
+        return 0
+    }
+    if verb == "member-delete" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 || !has_flag(args, "--yes") {
+            say(verb_synopsis("calendar", "member-delete"))?
+            say("(destructive: removes the member profile — pass --yes)")?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let cats = op_calendar_categories(st, fid.clone(), true)?
+        let crefs = refs_from_categories(cats)
+        let .Some(cid) = resolve_ref_or_fail(crefs, frag, "member")? else { return 1 }
+        op_category_delete(st, fid, cid.clone())?
+        say("member ${cid} deleted")?
+        return 0
+    }
+    if verb == "member-show" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("calendar", "member-show"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let cats = op_calendar_categories(st, fid.clone(), true)?
+        let crefs = refs_from_categories(cats)
+        let .Some(cid) = resolve_ref_or_fail(crefs, frag, "member")? else { return 1 }
+        let doc = op_category_doc(st, fid, cid.clone())?
+        render_doc(doc)?
         return 0
     }
     if verb == "add" {
@@ -2445,7 +2650,7 @@ fn lists_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.F
     unknown_verb("lists", verb)?
 }
 
-fn chores_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+fn chores_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client, std.sys.Clock } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
     if verb.len() == 0 || verb.starts_with("-") {
         std.sys.Stdio.write_out(noun_screen("chores"))?
@@ -2462,6 +2667,53 @@ fn chores_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.
         let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
         let rows = op_chores_get(st, fid, from, to)?
         render_chores(rows)?
+        return 0
+    }
+    if verb == "search" {
+        let q = arg_at(args, 2)
+        if q.len() == 0 {
+            say(verb_synopsis("chores", "search"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_chores_search(st, fid, q.clone())?
+        if rows.len() == 0 {
+            say("no chores match \"${q}\"")?
+            return 0
+        }
+        render_chores(rows)?
+        return 0
+    }
+    if verb == "all" {
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let doc = op_chores_all(st, fid)?
+        if has_flag(args, "--raw") {
+            render_doc(doc)?
+            return 0
+        }
+        say("(the bucketed all-chores document — pipe through --raw for the full shape)")?
+        render_doc(doc)?
+        return 0
+    }
+    if verb == "move" {
+        let frag = arg_at(args, 2)
+        let side = arg_at(args, 3)
+        let nfrag = arg_at(args, 4)
+        if frag.len() == 0 || nfrag.len() == 0 || (side != "before" && side != "after") {
+            say(verb_synopsis("chores", "move"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let (from, to) = event_window(args)
+        let rows = op_chores_get(st, fid.clone(), from, to)?
+        let refs = refs_from_chores(rows)
+        let .Some(cid) = resolve_ref_or_fail(refs, frag, "chore")? else { return 1 }
+        let .Some(nid) = resolve_ref_or_fail(refs, nfrag, "neighbour chore")? else { return 1 }
+        op_chores_move(st, fid, cid.clone(), side == "before", nid.clone())?
+        say("moved ${cid} ${side} ${nid}")?
         return 0
     }
     if verb == "add" {
@@ -3368,7 +3620,174 @@ fn devices_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
     unknown_verb("devices", verb)?
 }
 
+fn op_album_resolve(st: skylight_cli.tokens.TokenStore, move fid: str, move frag: str) -> str needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let doc = op_albums_doc(st, fid)?
+    let rows = skylight_cli.devices.album_rows(doc)
+    let picked: str = ""
+    let hits: i64 = 0i64
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.devices.AlbumRow { id: "", title: "", kind: "", photos_count: 0i64 })
+        if r.id == frag || r.title.contains(frag) {
+            picked = r.id.clone()
+            hits = hits + 1i64
+        }
+    }
+    if hits == 0i64 {
+        say("no album matches \"${frag}\"")?
+        return ""
+    }
+    if hits > 1i64 {
+        say("ambiguous album reference '${frag}' (${hits} matches)")?
+        return ""
+    }
+    picked
+}
+
+fn op_albums_doc(st: skylight_cli.tokens.TokenStore, move fid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.get_albums(fid.clone(), st.access_token.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.get_albums(fid, fresh.access_token)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_album_create(st: skylight_cli.tokens.TokenStore, move fid: str, move title: str) -> skylight_cli.devices.AlbumRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.create_album(st.access_token.clone(), fid.clone(), title.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.create_album(fresh.access_token, fid, title)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_album_rename(st: skylight_cli.tokens.TokenStore, move fid: str, move aid: str, move title: str) -> skylight_cli.devices.AlbumRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.update_album(st.access_token.clone(), fid.clone(), aid.clone(), title.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.update_album(fresh.access_token, fid, aid, title)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_album_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move aid: str) -> bool needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.delete_album(st.access_token.clone(), fid.clone(), aid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.delete_album(fresh.access_token, fid, aid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_album_add(st: skylight_cli.tokens.TokenStore, move fid: str, move aid: str, move ids: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.add_photos_to_album(st.access_token.clone(), fid.clone(), aid.clone(), ids.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.add_photos_to_album(fresh.access_token, fid, aid, ids)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_album_remove(st: skylight_cli.tokens.TokenStore, move fid: str, move aid: str, move ids: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.remove_photos_from_album(st.access_token.clone(), fid.clone(), aid.clone(), ids.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.remove_photos_from_album(fresh.access_token, fid, aid, ids)?
+        }
+        _ => ?,
+    }
+    r
+}
+
 fn albums_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let verb = arg_at(args, 1)
+    if verb == "create" {
+        let title = arg_at(args, 2)
+        if title.len() == 0 {
+            say(verb_synopsis("albums", "create"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let row = op_album_create(st, fid, title.clone())?
+        say("album ${row.id} created: ${row.title}")?
+        return 0
+    }
+    if verb == "rename" {
+        let frag = arg_at(args, 2)
+        let title = arg_at(args, 3)
+        if frag.len() == 0 || title.len() == 0 {
+            say(verb_synopsis("albums", "rename"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let aid = op_album_resolve(st, fid.clone(), frag)?
+        let row = op_album_rename(st, fid, aid, title.clone())?
+        say("album ${row.id} renamed: ${row.title}")?
+        return 0
+    }
+    if verb == "delete" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 || !has_flag(args, "--yes") {
+            say(verb_synopsis("albums", "delete"))?
+            say("(destructive: pass --yes after reviewing the album with albums)")?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let aid = op_album_resolve(st, fid.clone(), frag)?
+        op_album_delete(st, fid, aid.clone())?
+        say("album ${aid} deleted")?
+        return 0
+    }
+    if verb == "add" || verb == "remove" {
+        let frag = arg_at(args, 2)
+        let ids = flag_values(args, "--photo")
+        if frag.len() == 0 || ids.len() == 0u64 {
+            say(verb_synopsis("albums", verb.clone()))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let aid = op_album_resolve(st, fid.clone(), frag)?
+        if verb == "add" {
+            op_album_add(st, fid.clone(), aid.clone(), ids.clone())?
+            say("added ${ids.len()} photo(s) to album ${aid}")?
+        } else {
+            op_album_remove(st, fid.clone(), aid.clone(), ids.clone())?
+            say("removed ${ids.len()} photo(s) from album ${aid}")?
+        }
+        return 0
+    }
     let verb = arg_at(args, 1)
     if verb.len() > 0 && !verb.starts_with("-") {
         return unknown_verb("albums", verb)?
@@ -4287,6 +4706,33 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
                     _ => { return fail_line("frames show", "the frame fetch failed", false)? }
                 }
                 render_doc(doc)?
+                return 0
+            }
+        }
+        if sub == "users" {
+            provide { http.Client.Host } {
+                let .Some(st) = stored_tokens() else { return 1 }
+                let fid = try {
+                    resolve_frame_id(st, optional_str(args, "--frame"))?
+                } catch {
+                    skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line("frames", d, true)? }
+                    skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line("frames", d, false)? }
+                    skylight_cli.frames.ApiError.Network { detail: d } => { return fail_line("frames", d, false)? }
+                    _ => { return fail_line("frames", "the frame could not be resolved", false)? }
+                }
+                let rows = try {
+                    skylight_cli.frames.list_frame_users(st.access_token.clone(), fid.clone())?
+                } catch {
+                    skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line("frames users", d, true)? }
+                    skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line("frames users", d, false)? }
+                    skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line("frames users", d, true)? }
+                    skylight_cli.api.ApiError.Api { detail: d } => { return fail_line("frames users", d, false)? }
+                    _ => { return fail_line("frames users", "the user fetch failed", false)? }
+                }
+                for i in 0..rows.len() {
+                    let r = (rows.get_cloned(i) ?? skylight_cli.frames.FrameUserRow { id: "", email: "", role: "" })
+                    say("${r.id}  ${r.email}  ${r.role}")?
+                }
                 return 0
             }
         }

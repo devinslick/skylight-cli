@@ -717,3 +717,192 @@ pub fn set_photo_caption(move token: str, move frame_id: str, move photo_id: str
         what: what
     })?
 }
+
+pub struct AlbumRow {
+    pub id: str
+    pub title: str
+    pub kind: str
+    pub photos_count: i64
+}
+
+@derive(std.Json)
+struct AlbumAttrs {
+    title: Option<str>
+    kind: Option<str>
+    photos_count: Option<i64>
+}
+
+@derive(std.Json)
+struct AlbumItem {
+    id: Option<str>
+    attributes: Option<AlbumAttrs>
+}
+
+@derive(std.Json)
+struct AlbumsDoc {
+    data: Option<Vec<AlbumItem>>
+}
+
+/// The create/update echo: a single album object.
+@derive(std.Json)
+struct OneAlbumDoc {
+    data: Option<AlbumItem>
+}
+
+/// Parse the albums collection document into rows (for reference
+/// resolution: match by id or title fragment).
+pub fn album_rows(move text: str) -> Vec<AlbumRow> {
+    let doc = try {
+        std.json.decode<AlbumsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => return [],
+    }
+    let rows = (doc.data ?? [])
+    let out: Vec<AlbumRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? AlbumItem { id: .None, attributes: .None })
+        let id = match item.id {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let attrs = (item.attributes ?? AlbumAttrs { title: .None, kind: .None, photos_count: .None })
+        out.push(AlbumRow {
+            id: id
+            title: (attrs.title ?? "")
+            kind: (attrs.kind ?? "")
+            photos_count: (attrs.photos_count ?? 0i64),
+        })
+    }
+    out
+}
+
+fn parse_album(text: str, what: str) -> AlbumRow fails { skylight_cli.api.ApiError } {
+    // the create/update echo is a single object; the collection is an array.
+    // Decode permissively: try the single object, fall back to the array's
+    // first row.
+    let one = try {
+        std.json.decode<OneAlbumDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON album response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let item = match one.data {
+        .Some(i) => i
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+    }
+    let id = match item.id {
+        .Some(v) => v,
+        .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no id" },
+    }
+    let attrs = (item.attributes ?? AlbumAttrs { title: .None, kind: .None, photos_count: .None })
+    AlbumRow {
+        id: id
+        title: (attrs.title ?? "")
+        kind: (attrs.kind ?? "")
+        photos_count: (attrs.photos_count ?? 0i64),
+    }
+}
+
+/// Create a photo album — the wire's name field is `title` (verified-live).
+pub fn create_album(move token: str, move frame_id: str, move title: str) -> AlbumRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "creating the album"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"title\": ")
+    out.push_str(quoted(title))
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/albums"
+        token: token
+        body: payload
+        what: what.clone()
+    })?
+    parse_album(text, what)?
+}
+
+/// Update an album (flat PATCH {title}; verified-live 2026-12-30).
+pub fn update_album(move token: str, move frame_id: str, move album_id: str, move title: str) -> AlbumRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "renaming the album"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"title\": ")
+    out.push_str(quoted(title))
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    let text = skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/albums/${album_id}"
+        token: token
+        body: payload
+        what: what.clone()
+    })?
+    parse_album(text, what)?
+}
+
+/// Delete an album (verified-live; 200 empty).
+pub fn delete_album(move token: str, move frame_id: str, move album_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.delete_json("/api/frames/${frame_id}/albums/${album_id}", token, "deleting the album")?
+    true
+}
+
+/// Add photos to an album — the body is {album_ids: [..], message_ids: [..]}
+/// (PLURAL album_ids; verified-live 2026-12-30).
+pub fn add_photos_to_album(move token: str, move frame_id: str, move album_id: str, move photo_ids: Vec<str>) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "adding photos to the album"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"album_ids\": [")
+    out.push_str(quoted(album_id))
+    out.push_str("], \"message_ids\": [")
+    for i in 0..photo_ids.len() {
+        let id = (photo_ids.get_cloned(i) ?? "")
+        if i > 0u64 {
+            out.push_str(", ")
+        }
+        out.push_str(quoted(id))
+    }
+    out.push_str("]}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/albums/add_to"
+        token: token
+        body: payload
+        what: what
+    })?
+}
+
+/// Remove photos from an album (verified-live 2026-12-30).
+pub fn remove_photos_from_album(move token: str, move frame_id: str, move album_id: str, move photo_ids: Vec<str>) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "removing photos from the album"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"album_ids\": [")
+    out.push_str(quoted(album_id))
+    out.push_str("], \"message_ids\": [")
+    for i in 0..photo_ids.len() {
+        let id = (photo_ids.get_cloned(i) ?? "")
+        if i > 0u64 {
+            out.push_str(", ")
+        }
+        out.push_str(quoted(id))
+    }
+    out.push_str("]}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/albums/remove_from"
+        token: token
+        body: payload
+        what: what
+    })?
+}

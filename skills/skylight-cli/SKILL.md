@@ -42,18 +42,18 @@ Nouns own domains; verbs are consistent across nouns:
 
 | Noun | Bare noun lists | Verbs |
 |---|---|---|
-| `calendar` | noun help | `events` `add` `edit` `delete` `members` `sources` |
+| `calendar` | noun help | `events` `add` `edit` `delete` `members` `sources` `countdowns` `search` `accounts` |
 | `lists` | the lists | `items` `add` `edit` `delete` `add-item` `edit-item` `delete-item` |
 | `chores` | noun help | `list` `add` `edit` `done` `undone` `delete` |
 | `points` | balances | — |
 | `stars` | noun help | `give` `take` |
-| `rewards` | the shop | `add` `edit` `delete` `redeem` `unredeem` |
+| `rewards` | the shop | `add` `edit` `delete` `redeem` `unredeem` `show` |
 | `taskbox` | items | `add` `edit` `delete` |
-| `meals` | noun help | `categories` `sit` (the page read takes `--from/--to`) |
+| `meals` | noun help | `categories` `sit` (`--recipe` required) `unsit <sitting-id> <date> --yes` `sit-edit` (the page read takes `--from/--to`) |
 | `recipes` | the box | `show` `add` `edit` `delete` `to-list` |
 | `messages` | the list's `--from/--to` synopsis | `list` `send` `edit` `show` `delete` `deliveries` — text to the frame screens (Skylight's "Messages"/nudges): `send <text> --to <member> [--at TS] [--every daily|RRULE] [--voice on|off] [--devices refs] [--from-label S]`; `deliveries` reads the render ledger |
 | `devices` | the frames | `show` `set` `sleep` `alarms` `alarm` |
-| `albums` `photos` `avatars` `colors` | raw documents | `photos show/delete/download` · `avatars download` |
+| `albums` `photos` `avatars` `colors` | raw documents | `photos show/ids/caption/delete/download` · `avatars download` |
 
 Help is progressive: bare run prints the nouns; `<noun>` prints that
 domain's verbs; `<noun> <verb>` (or missing args) prints that verb's
@@ -157,7 +157,18 @@ command runs the new binary. Probe on the real account, iterate until the
 behavior is verified — cut a release only for proven fixes (the laptop then
 syncs via self-update, which is the one thing a local build cannot do).
 Tagging an unverified guess burns a version and ships a maybe-bug to the
-release channel.
+release channel. Release bodies carry REAL notes (what shipped, per
+feature — never the placeholder disclaimer; put the notes in the tag
+annotation and `gh release edit vX.Y.Z --notes` after the workflow
+publishes).
+
+A release-finisher (the background poll that watches the tagged run,
+reruns failed macos jobs, verifies the assets) lives in scratch, which
+prunes idle files daily — a session spanning a day loses it. It is cheap
+to re-derive from the pattern (poll `gh run view <RUN>` every 120 s, rerun
+`--failed` only when the whole run is completed, complete when
+SHA256SUMS.txt + all three platform binaries are published); regenerate it
+rather than expecting it to survive.
 
 ## Maintaining the repo
 

@@ -138,3 +138,54 @@ pub fn rename_frame(move token: str, move frame_id: str, move name: str) -> str 
         what: what
     })?
 }
+
+pub struct FrameUserRow {
+    pub id: str
+    pub email: str
+    pub role: str
+}
+
+@derive(std.Json)
+struct FrameUserAttrs {
+    email: Option<str>
+    role: Option<str>
+}
+
+@derive(std.Json)
+struct FrameUserItem {
+    id: Option<str>
+    attributes: Option<FrameUserAttrs>
+}
+
+@derive(std.Json)
+struct FrameUsersDoc {
+    data: Option<Vec<FrameUserItem>>
+}
+
+/// Users who have access to a frame (listFrameUsers).
+pub fn list_frame_users(move token: str, move frame_id: str) -> Vec<FrameUserRow> needs { http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError } {
+    let path = "/api/frames/${frame_id}/users"
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    let doc = try {
+        std.json.decode<FrameUsersDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON frame-users response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    let out: Vec<FrameUserRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? FrameUserItem { id: .None, attributes: .None })
+        let id = match item.id {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let attrs = (item.attributes ?? FrameUserAttrs { email: .None, role: .None })
+        out.push(FrameUserRow {
+            id: id.clone()
+            email: (attrs.email ?? "")
+            role: (attrs.role ?? "")
+        })
+    }
+    out
+}

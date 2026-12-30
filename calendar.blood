@@ -176,6 +176,12 @@ struct CategoryItem {
     attributes: Option<CategoryAttrs>
 }
 
+/// The single-category echo: one object.
+@derive(std.Json)
+struct OneCategoryDoc {
+    data: Option<CategoryItem>
+}
+
 @derive(std.Json)
 struct CategoriesDoc {
     data: Option<Vec<CategoryItem>>
@@ -339,6 +345,44 @@ fn parse_source_calendars(text: str, what: str) -> Vec<SourceCalendarRow> fails 
         })
     }
     out
+}
+
+fn parse_one_category(move text: str, move what: str) -> CategoryRow fails { skylight_cli.api.ApiError } {
+    // the single-GET echo is a single object (the collection is an array) —
+    // decode permissively across both shapes
+    let single = try {
+        std.json.decode<OneCategoryDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => OneCategoryDoc { data: .None }
+    }
+    let item = match single.data {
+        .Some(i) => i
+        .None => {
+            let doc = try {
+                std.json.decode<CategoriesDoc>(text)?
+            } catch {
+                std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+            }
+            let rows = match doc.data {
+                .Some(r) => r
+                .None => fail skylight_cli.api.ApiError.Api { detail: "${what} response has no data member" },
+            }
+            if rows.len() == 0u64 {
+                fail skylight_cli.api.ApiError.Api { detail: "${what} response has no rows" }
+            }
+            (rows.get_cloned(0) ?? CategoryItem { id: .None, attributes: .None })
+        }
+    }
+    let .Some(id) = item.id else {
+        fail skylight_cli.api.ApiError.Api { detail: "${what} response has no id" }
+    }
+    let attrs = (item.attributes ?? CategoryAttrs { name: .None, label: .None, color: .None })
+    CategoryRow {
+        id: id
+        name: attrs.name
+        label: attrs.label
+        color: attrs.color
+    }
 }
 
 fn parse_categories(text: str, what: str) -> Vec<CategoryRow> fails { skylight_cli.api.ApiError } {
@@ -580,6 +624,79 @@ pub fn get_source_calendars(move token: str, move frame_id: str) -> Vec<SourceCa
 /// assigned to. `include_profiles` (default true, the library's default)
 /// asks the server to bundle each member's profile; with false the param is
 /// dropped entirely, mirroring the library's None-param handling.
+/// One family-member profile (getCategory).
+pub fn get_category(move token: str, move frame_id: str, move category_id: str) -> CategoryRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(category_id.clone(), "the category id")?
+    let path = "/api/frames/${frame_id}/categories/${category_id}"
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    parse_one_category(text, "category fetch")?
+}
+
+/// Create a family-member profile — flat body; color must be a palette hex
+/// (verified-live). Returns the created row.
+pub fn create_category(move token: str, move frame_id: str, move label: str, move color: str) -> CategoryRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/categories"
+    let what = "POST ${path}"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"label\": ")
+    out.push_str(quoted(label))
+    out.push_str(", \"color\": ")
+    out.push_str(quoted(color))
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    let text = skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: payload
+        what: what.clone()
+    })?
+    parse_one_category(text, "category create")?
+}
+
+/// Update a family-member profile — flat PUT (verified-live).
+pub fn update_category(move token: str, move frame_id: str, move category_id: str, move label: str, move color: str) -> CategoryRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(category_id.clone(), "the category id")?
+    let path = "/api/frames/${frame_id}/categories/${category_id}"
+    let what = "PUT ${path}"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"label\": ")
+    out.push_str(quoted(label))
+    out.push_str(", \"color\": ")
+    out.push_str(quoted(color))
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    let text = skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: payload
+        what: what.clone()
+    })?
+    parse_one_category(text, "category update")?
+}
+
+/// Delete a family-member profile (verified-live; destructive — the
+/// dispatcher gates it).
+pub fn delete_category(move token: str, move frame_id: str, move category_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(category_id.clone(), "the category id")?
+    let path = "/api/frames/${frame_id}/categories/${category_id}"
+    let what = "DELETE ${path}"
+    skylight_cli.api.delete_json(path, token, what)?
+    true
+}
+
 pub fn get_categories(
     move token: str,
     move frame_id: str,

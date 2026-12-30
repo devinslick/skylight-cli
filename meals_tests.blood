@@ -298,3 +298,17 @@ test "an id that is not a plain segment is refused before any request" {
         assert http.ClientStubCtrl.request_count() == 0
     }
 }
+
+test "DECODE PROBE: the category echo decodes as OneCategoryDoc" {
+    let text = "{\"data\":{\"id\":\"28490264\",\"type\":\"category_detail\",\"attributes\":{\"id\":28490264,\"color\":\"#2178AF\",\"label\":\"PROBE: audit member 4\",\"selected_for_chore_chart\":false,\"linked_to_profile\":false,\"profile_picture_urls\":{\"original\":null,\"xl\":null}},\"relationships\":{\"family_memberships\":{\"data\":[]}}}}"
+    let doc = try {
+        std.json.decode<skylight_cli.calendar.OneCategoryDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "DECODE ERR: the echo refuses OneCategoryDoc" }
+    }
+    let item = match doc.data {
+        .Some(i) => i
+        .None => fail skylight_cli.api.ApiError.Api { detail: "DECODE OK but data missing" }
+    }
+    std.test.assert_eq_str("echo id", item.id ?? "", "28490264")
+}

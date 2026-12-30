@@ -20,6 +20,7 @@ skylight-cli calendar search <text>
 skylight-cli calendar members       # family members (ids = assignment targets)
 skylight-cli calendar sources       # connected source calendars (gmail, ...)
 skylight-cli calendar accounts      # connected calendar accounts (email + provider)
+skylight-cli calendar member-show <member-ref>   # one member's full profile
 ```
 
 - Times render UTC by default; `--tz` re-renders.
@@ -42,6 +43,8 @@ Item ids are plain integers. An empty list prints `none`.
 
 ```shell
 skylight-cli chores list --from 2026-12-01 --to 2027-01-31
+skylight-cli chores search <text>    # the wire's chore search (param: search_query)
+skylight-cli chores all [--raw]      # every chore/routine grouped by due bucket
 ```
 
 Rows are per-occurrence with composite ids and a status column. **Chore ids

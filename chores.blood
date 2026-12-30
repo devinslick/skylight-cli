@@ -195,15 +195,54 @@ fn guard_id(move id: str, what: str) fails { skylight_cli.api.ApiError } {
 /// `YYYY-MM-DD`). `include_late` mirrors the web; `include_up_for_grabs` is refused by the live API version ("must be supported by API version") and is not sent
 /// app, which always asks for them — without them late chores go unflagged
 /// and unclaimed chores are missing from the feed entirely.
-pub fn get_chores(move token: str, move frame_id: str, move after: str, move before: str) -> Vec<ChoreRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+/// Search chores by text (the wire's ?q= route; verified-live).
+pub fn search_chores(move token: str, move frame_id: str, move query: str) -> Vec<ChoreRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
     guard_id(frame_id.clone(), "the frame id")?
-    let path = "/api/frames/${frame_id}/chores"
+    let path = "/api/frames/${frame_id}/chores/search"
     let what = "GET ${path}"
-    let params: Vec<skylight_cli.api.Pair> = []
-    params.push(skylight_cli.api.Pair { name: "after", value: after })
-    params.push(skylight_cli.api.Pair { name: "before", value: before })
-    params.push(skylight_cli.api.Pair { name: "include_late", value: "true" })
+    let params: Vec<skylight_cli.api.Pair> = [skylight_cli.api.Pair { name: "search_query", value: query }]
     let text = skylight_cli.api.get_json(path, params, token, what)?
+    parse_chores(text, "chore search")?
+}
+
+/// Move a chore before or after a neighbour (the wire takes a position
+/// object, not an index; verified-live).
+pub fn move_chore(move token: str, move frame_id: str, move chore_id: str, move before: bool, move neighbour_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(chore_id.clone(), "the chore id")?
+    guard_id(neighbour_id.clone(), "the neighbour chore id")?
+    let side = (if before { "before" } else { "after" })
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"position\": {\"")
+    out.push_str(side)
+    out.push_str("\": ")
+    out.push_str(quoted(neighbour_id))
+    out.push_str("}}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/chores/${chore_id}/move"
+        token: token
+        body: payload
+        what: "moving the chore"
+    })?
+    true
+}
+
+/// The raw /chores/all document — a bucketed non-JSON:API shape
+/// ({chores: {late, today, today_timed, any_day, future}, routines: {...}});
+/// rendered raw for now.
+pub fn get_all_chores_raw(move token: str, move frame_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/chores/all"
+    let what = "GET ${path}"
+    skylight_cli.api.get_json(path, [], token, what)?
+}
+
+fn parse_chores(move text: str, move what: str) -> Vec<ChoreRow> fails { skylight_cli.api.ApiError } {
     let doc = try {
         std.json.decode<ChoresDoc>(text)?
     } catch {
@@ -246,6 +285,18 @@ pub fn get_chores(move token: str, move frame_id: str, move after: str, move bef
         })
     }
     out
+}
+
+pub fn get_chores(move token: str, move frame_id: str, move after: str, move before: str) -> Vec<ChoreRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/chores"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = []
+    params.push(skylight_cli.api.Pair { name: "after", value: after })
+    params.push(skylight_cli.api.Pair { name: "before", value: before })
+    params.push(skylight_cli.api.Pair { name: "include_late", value: "true" })
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    parse_chores(text, "chores")?
 }
 
 /// Create a chore for each of `category_ids` (Skylight has no singular
