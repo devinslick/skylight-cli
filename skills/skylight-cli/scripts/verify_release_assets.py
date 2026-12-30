@@ -13,7 +13,7 @@ import sys
 import urllib.request
 
 VER = sys.argv[1] if len(sys.argv) > 1 else "v0.4.3"
-REPO = "devinslick/skylight-cli"
+REPO = "skylight-community/skylight-cli"
 UA = "skylight-cli/" + VER.lstrip("v")
 MACOS_MAGIC = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xdd")
 

@@ -24,7 +24,7 @@ pub struct LatestRelease {
     pub assets: Option<Vec<LatestAsset>>
 }
 
-const RELEASES_API: str = "https://api.github.com/repos/devinslick/skylight-cli/releases/latest"
+const RELEASES_API: str = "https://api.github.com/repos/skylight-community/skylight-cli/releases/latest"
 const SHA_CSV: str = "skylight-cli-linux-x64\n"
 
 fn host_allowed(url: str) -> bool {

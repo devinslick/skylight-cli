@@ -29,7 +29,7 @@ test "sha256_hex hashes the way the sha256sum tool prints" {
 }
 
 test "fetch_latest decodes the release document" {
-    provide { http.Client.Stub(route("/repos/devinslick", page_reply(DOC))) } {
+    provide { http.Client.Stub(route("/repos/skylight-community", page_reply(DOC))) } {
         let rel = fetch_latest()?
         let tag = (rel.tag_name ?? "")
         std.test.assert_eq_str("tag", tag, "v9.9.9")
@@ -40,7 +40,7 @@ test "fetch_latest decodes the release document" {
 
 test "perform refuses a checksum mismatch before touching anything" {
     provide { std.sys.SystemEnv, std.sys.MemFs, http.Client.Stub(route("https://", page_reply(DOC))) } {
-        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/repos/devinslick" }, page_reply(DOC))).with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/x/" }, page_reply("not-a-binary")))) } {
+        provide { http.Client.Stub(http.ClientStubConfig.empty().with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/repos/skylight-community" }, page_reply(DOC))).with_route(http.StubRoute.any(http.StubMatch.Prefix { prefix: "/x/" }, page_reply("not-a-binary")))) } {
             let res = try {
                 perform(true, "0.0.1")?
                 "no-error"
