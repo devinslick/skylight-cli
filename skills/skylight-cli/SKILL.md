@@ -84,7 +84,7 @@ routes the noun to the banner), `noun_verb_words`, the dispatch chain,
 ## Where the wire's truth lives
 
 The wire's source of truth is the OpenAPI spec in
-[devinslick/skylight-api](https://github.com/devinslick/skylight-api)
+[skylight-community/skylight-api](https://github.com/skylight-community/skylight-api)
 (`skills/skylight-api/references/openapi.yaml`, every operation marked
 verified-live / captured / inferred, with per-domain digests beside it and a
 conformance matrix across the SDK, this CLI and the Home Assistant

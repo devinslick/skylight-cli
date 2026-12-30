@@ -9,7 +9,7 @@ recipes and device settings. Tokens renew silently; no further emails.
 (pre-alpha, no stability before 1.0) and riding Blood's TLS stack, which is
 unaudited. For personal use only — do not point it at credentials you are not
 willing to treat as experimental. The hardened Python client
-([devinslick/skylight-api](https://github.com/devinslick/skylight-api)) is the
+([skylight-community/skylight-api](https://github.com/skylight-community/skylight-api)) is the
 production-grade sibling; this repo is where the same wire knowledge meets a
 new language.
 
@@ -21,9 +21,9 @@ lives with the Python SDK, and the other two are checked against it.
 
 | Repo | What it is | Status |
 |---|---|---|
-| [devinslick/skylight-api](https://github.com/devinslick/skylight-api) | The Python SDK (`pip install skylight_api`): aiohttp-native, typed, refuses locally where the wire fails silently — and the wire spec itself. | Beta, 0.x |
-| [MegaTheLEGEND/skylight_calendar](https://github.com/MegaTheLEGEND/skylight_calendar) | The Home Assistant integration (HACS): calendar events, chores, meals, lists, stars, Task Box, device settings and photo upload as entities and actions. | Maintained, 3.x |
-| **[devinslick/skylight-cli](https://github.com/devinslick/skylight-cli)** | The terminal client, written in Blood: a noun-verb surface at parity with the SDK, names instead of ids, tokens that renew silently, an agent skill embedded in the binary. | Pre-alpha, personal use |
+| [skylight-community/skylight-api](https://github.com/skylight-community/skylight-api) | The Python SDK (`pip install skylight_api`): aiohttp-native, typed, refuses locally where the wire fails silently — and the wire spec itself. | Beta, 0.x |
+| [skylight-community/skylight_calendar](https://github.com/skylight-community/skylight_calendar) | The Home Assistant integration (HACS): calendar events, chores, meals, lists, stars, Task Box, device settings and photo upload as entities and actions. | Maintained, 3.x |
+| **[skylight-community/skylight-cli](https://github.com/skylight-community/skylight-cli)** | The terminal client, written in Blood: a noun-verb surface at parity with the SDK, names instead of ids, tokens that renew silently, an agent skill embedded in the binary. | Pre-alpha, personal use |
 
 ## Status
 
@@ -38,7 +38,7 @@ upload is out of scope for v1.
 ## Installing & updating
 
 Grab the binary for your platform from
-[Releases](https://github.com/devinslick/skylight-cli/releases)
+[Releases](https://github.com/skylight-community/skylight-cli/releases)
 (linux-x64, macos-arm64, windows-x64 — each with a sha256 sidecar), or let
 the CLI do it:
 
