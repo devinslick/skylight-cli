@@ -14,10 +14,10 @@ jobs:
     env:
       BLOOD_VERSION: "0.0.23"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache Blood toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.blood

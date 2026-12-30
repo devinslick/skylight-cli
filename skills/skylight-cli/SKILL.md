@@ -130,6 +130,11 @@ proved the Messages delivery gate that way.
   [references/nudges-api.md](references/nudges-api.md).
 - Naive `--at` timestamps store as UTC; pass `Z`/offset-aware times. Send-now
   stamps now+2s so the frame's poll cursor cannot skip it.
+- **Builds are local** (`blood build` / `blood test` / `blood lint`) — the
+  runners run only for FINAL verification (the tagged release). Don't push
+  WIP states to trigger runner builds. Keep GitHub Actions on
+  Node-24-targeting majors (checkout@v7, cache@v6, upload-artifact@v7,
+  download-artifact@v8 — bump when the runner warns again).
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user
   agents may get 403 on some routes — prefer driving the binary.
 
