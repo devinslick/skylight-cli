@@ -107,3 +107,34 @@ pub fn fetch_frames(move access_token: str) -> Vec<FrameRow> needs { http.Client
     }
     out
 }
+
+/// One frame's full settings document, raw (getFrame — carries
+/// hardware_model, which the collection route omits).
+pub fn get_frame(move token: str, move frame_id: str) -> str needs { http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError } {
+    let path = "/api/frames/${frame_id}"
+    let what = "GET ${path}"
+    skylight_cli.api.get_json(path, [], token, what)?
+}
+
+/// Rename a frame (PUT /frames/{id}/rename {name}). The wire refuses 422
+/// "Contact help@myskylight.com to rename this device" on frames with an
+/// activated display — surface that message verbatim.
+pub fn rename_frame(move token: str, move frame_id: str, move name: str) -> str needs { http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError } {
+    let path = "/api/frames/${frame_id}/rename"
+    let what = "renaming the frame"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"name\": ")
+    out.push_str(quoted(name))
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: path
+        token: token
+        body: payload
+        what: what
+    })?
+}

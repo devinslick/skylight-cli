@@ -313,3 +313,33 @@ test "a create echo without an id falls back to the caller's id, rewards-style" 
         assert row.summary == ""
     }
 }
+
+test "countdowns send the required timezone" {
+    let doc = "{\"data\": [{\"id\": \"7777777-1799247600\", \"type\": \"calendar_event\", \"attributes\": {\"summary\": \"Trip\", \"starts_at\": \"2027-01-06T09:00:00.000-06:00\", \"ends_at\": \"2027-01-06T10:00:00.000-06:00\", \"all_day\": false}}]}"
+    provide { http.Client.Stub(stub_replying(doc)) } {
+        let rows = get_countdowns("t", "9999999", "America/Chicago")?
+        std.test.assert_eq("rows", rows.len(), 1u64)
+        let r = (rows.get_cloned(0) ?? EventRow { id: "", summary: "", starts_at: .None, ends_at: .None, all_day: false, description: .None, location: .None, category_ids: [], rrule: [], timezone: .None, kind: .None, calendar_account_id: .None, calendar_id: .None })
+        std.test.assert_eq_str("summary", r.summary, "Trip")
+    }
+}
+
+test "search passes the query through" {
+    let doc = "{\"data\": []}"
+    provide { http.Client.Stub(stub_replying(doc)) } {
+        let rows = search_calendar_events("t", "9999999", "dentist")?
+        std.test.assert_eq("rows", rows.len(), 0u64)
+    }
+}
+
+test "calendar accounts parse email/provider/active_calendars" {
+    let doc = "{\"data\": [{\"id\": \"555002\", \"type\": \"calendar_account\", \"attributes\": {\"email\": \"someone@gmail.com\", \"provider\": \"gmail\", \"active_calendars\": [{\"id\": \"someone@gmail.com\"}]}}]}"
+    provide { http.Client.Stub(stub_replying(doc)) } {
+        let rows = get_calendar_accounts("t", "9999999")?
+        std.test.assert_eq("rows", rows.len(), 1u64)
+        let r = (rows.get_cloned(0) ?? CalendarAccountRow { id: "", email: "", provider: "", active_calendars: 0i64 })
+        std.test.assert_eq_str("email", r.email, "someone@gmail.com")
+        std.test.assert_eq_str("provider", r.provider, "gmail")
+        std.test.assert_eq("calendars", r.active_calendars, 1i64)
+    }
+}

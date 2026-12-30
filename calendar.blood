@@ -476,6 +476,98 @@ pub fn delete_calendar_event(move token: str, move frame_id: str, move event_id:
 /// The frame's connected source calendars (Google, iCloud, …). A row's
 /// `calendar_account_id` + `calendar_id` are what `create_calendar_event`
 /// targets to land an event on that source.
+/// Countdown events. The wire REQUIRES the timezone param (422
+/// "Timezone is required" without it); rows carry a singular
+/// relationships.category unlike the events route.
+pub fn get_countdowns(
+    move token: str,
+    move frame_id: str,
+    move timezone: str,
+) -> Vec<EventRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/calendar_events/countdowns"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = [skylight_cli.api.Pair { name: "timezone", value: timezone }]
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    parse_events(text, "countdowns")?
+}
+
+/// Search calendar events by text (the wire's ?q= search).
+pub fn search_calendar_events(
+    move token: str,
+    move frame_id: str,
+    move query: str,
+) -> Vec<EventRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/calendar_events/search"
+    let what = "GET ${path}"
+    let params: Vec<skylight_cli.api.Pair> = [skylight_cli.api.Pair { name: "q", value: query }]
+    let text = skylight_cli.api.get_json(path, params, token, what)?
+    parse_events(text, "calendar search")?
+}
+
+pub struct CalendarAccountRow {
+    pub id: str
+    pub email: str
+    pub provider: str
+    pub active_calendars: i64
+}
+
+@derive(std.Json)
+struct CalendarAccountAttrs {
+    email: Option<str>
+    provider: Option<str>
+    active_calendars: Option<Vec<std.json.Value>>
+}
+
+@derive(std.Json)
+struct CalendarAccountResource {
+    id: Option<str>
+    attributes: Option<CalendarAccountAttrs>
+}
+
+@derive(std.Json)
+struct CalendarAccountsDoc {
+    data: Option<Vec<CalendarAccountResource>>
+}
+
+/// Connected external calendar ACCOUNTS (Google, Apple, ...) — rows carry
+/// email + provider + active_calendars (NOT the source-calendars' label/kind
+/// shape; re-read 2026-12-30).
+pub fn get_calendar_accounts(move token: str, move frame_id: str) -> Vec<CalendarAccountRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    let path = "/api/frames/${frame_id}/calendars"
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    let doc = try {
+        std.json.decode<CalendarAccountsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON calendar-accounts response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    let out: Vec<CalendarAccountRow> = []
+    let none = CalendarAccountResource { id: .None, attributes: .None }
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? none)
+        let id = match item.id {
+            .Some(v) => v,
+            .None => continue,
+        }
+        let attrs = (item.attributes ?? CalendarAccountAttrs { email: .None, provider: .None, active_calendars: .None })
+        let n = match attrs.active_calendars {
+            .Some(v) => v.len().to_i64()
+            .None => 0i64,
+        }
+        out.push(CalendarAccountRow {
+            id: id.clone()
+            email: (attrs.email ?? "")
+            provider: (attrs.provider ?? "")
+            active_calendars: n,
+        })
+    }
+    out
+}
+
 pub fn get_source_calendars(move token: str, move frame_id: str) -> Vec<SourceCalendarRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
     guard_id(frame_id.clone(), "the frame id")?
     let path = "/api/frames/${frame_id}/source_calendars"

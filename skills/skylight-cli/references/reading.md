@@ -15,8 +15,11 @@ skylight-cli status                 # "logged in — tokens stored at <path>"
 
 ```shell
 skylight-cli calendar events --from 2026-12-20 --to 2027-01-10 [--tz America/Chicago]
+skylight-cli calendar countdowns [--tz America/Chicago]
+skylight-cli calendar search <text>
 skylight-cli calendar members       # family members (ids = assignment targets)
-skylight-cli calendar sources       # connected calendars (gmail, ...)
+skylight-cli calendar sources       # connected source calendars (gmail, ...)
+skylight-cli calendar accounts      # connected calendar accounts (email + provider)
 ```
 
 - Times render UTC by default; `--tz` re-renders.
@@ -89,6 +92,8 @@ image is not exposed by Skylight's API** — nothing reports it.
 skylight-cli messages list --from 2026-12-01 --to 2027-01-31 [--raw]
 skylight-cli messages show <message-id>
 skylight-cli messages deliveries [--from D --to D]  # the render ledger
+skylight-cli photos ids                              # every photo id on the frame
+skylight-cli photos caption <photo-id> <text>        # set a caption (empty string needs the API)
 ```
 
 Rows: id, deliver_at (UTC), recipient member names, a `(repeats)` marker,

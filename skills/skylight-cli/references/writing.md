@@ -92,6 +92,7 @@ skylight-cli messages send "Chores time" --to tabi,devin --at 2026-12-29T17:00:0
 skylight-cli messages send "Bedtime" --to logan --at 2026-12-29T19:30:00 --every daily --until 2027-01-31
 skylight-cli messages edit <message-id> --body "New text" --voice off  # silent delivery
 skylight-cli messages delete <message-id>                              # recurring = whole series
+skylight-cli photos caption <photo-id> "Dad's pancakes"                # caption a photo
 ```
 
 `--to` takes member fragments (the categories shared with stars/rewards);

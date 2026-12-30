@@ -45,6 +45,9 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "delete" => "usage: skylight-cli calendar delete <event-ref>\n"
             "members" => "usage: skylight-cli calendar members [--no-profiles]\n"
             "sources" => "usage: skylight-cli calendar sources\n"
+            "countdowns" => "usage: skylight-cli calendar countdowns [--tz TZ]\n"
+            "search" => "usage: skylight-cli calendar search <text>\n"
+            "accounts" => "usage: skylight-cli calendar accounts\n"
             _ => "",
         }
     } else if noun == "lists" {
@@ -86,6 +89,7 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "delete" => "usage: skylight-cli rewards delete <reward-ref>\n"
             "redeem" => "usage: skylight-cli rewards redeem <reward-ref> [--category ref]\n"
             "unredeem" => "usage: skylight-cli rewards unredeem <reward-ref>\n"
+            "show" => "usage: skylight-cli rewards show <reward-ref>\n"
             _ => "",
         }
     } else if noun == "taskbox" {
@@ -99,7 +103,9 @@ fn verb_synopsis(noun: str, verb: str) -> str {
         match verb {
             "" => "usage: skylight-cli meals --from D --to D\n"
             "categories" => "usage: skylight-cli meals categories\n"
-            "sit" => "usage: skylight-cli meals sit <date> <category-ref> [--recipe ref]\n"
+            "sit" => "usage: skylight-cli meals sit <date> <category-ref> --recipe <ref>\n"
+            "unsit" => "usage: skylight-cli meals unsit <sitting-id> <date> --yes [--frame ref]\n"
+            "sit-edit" => "usage: skylight-cli meals sit-edit <date> <category-ref> [--recipe ref] [--to DATE] --yes\n"
             _ => "",
         }
     } else if noun == "recipes" {
@@ -141,6 +147,8 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "show" => "usage: skylight-cli photos show <message-id>\n"
             "delete" => "usage: skylight-cli photos delete <message-id>\n"
             "download" => "usage: skylight-cli photos download <message-id> [--thumbnail] [--out PATH]\n"
+            "ids" => "usage: skylight-cli photos ids\n"
+            "caption" => "usage: skylight-cli photos caption <photo-ref> <text>\n"
             _ => "",
         }
     } else if noun == "avatars" {
@@ -184,6 +192,9 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("calendar", "delete"))
     out.push_str(verb_synopsis("calendar", "members"))
     out.push_str(verb_synopsis("calendar", "sources"))
+    out.push_str(verb_synopsis("calendar", "countdowns"))
+    out.push_str(verb_synopsis("calendar", "search"))
+    out.push_str(verb_synopsis("calendar", "accounts"))
     out.push_str("\nlists — shopping and to-do lists:\n")
     out.push_str("  lists                                        the lists (id label kind color)\n")
     out.push_str(verb_synopsis("lists", "items"))
@@ -211,13 +222,18 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("rewards", "delete"))
     out.push_str(verb_synopsis("rewards", "redeem"))
     out.push_str(verb_synopsis("rewards", "unredeem"))
+    out.push_str(verb_synopsis("rewards", "show"))
     out.push_str("\ntaskbox:\n")
     out.push_str("  taskbox                                      the task box\n")
     out.push_str(verb_synopsis("taskbox", "add"))
+    out.push_str(verb_synopsis("taskbox", "edit"))
+    out.push_str(verb_synopsis("taskbox", "delete"))
     out.push_str("\nmeals and recipes:\n")
     out.push_str(verb_synopsis("meals", ""))
     out.push_str(verb_synopsis("meals", "categories"))
     out.push_str(verb_synopsis("meals", "sit"))
+    out.push_str(verb_synopsis("meals", "unsit"))
+    out.push_str(verb_synopsis("meals", "sit-edit"))
     out.push_str("  recipes                                      the recipes (id summary)\n")
     out.push_str(verb_synopsis("recipes", "show"))
     out.push_str(verb_synopsis("recipes", "add"))
@@ -226,6 +242,7 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("recipes", "to-list"))
     out.push_str("\ndevices — screens, buddies and alarms:\n")
     out.push_str("  devices                                      the devices (id role brightness slideshow sleep)\n")
+    out.push_str(verb_synopsis("devices", "show"))
     out.push_str(verb_synopsis("devices", "set"))
     out.push_str(verb_synopsis("devices", "sleep"))
     out.push_str(verb_synopsis("devices", "alarms"))
@@ -236,6 +253,8 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("photos", "show"))
     out.push_str(verb_synopsis("photos", "delete"))
     out.push_str(verb_synopsis("photos", "download"))
+    out.push_str(verb_synopsis("photos", "ids"))
+    out.push_str(verb_synopsis("photos", "caption"))
     out.push_str(verb_synopsis("avatars", ""))
     out.push_str(verb_synopsis("avatars", "download"))
     out.push_str(verb_synopsis("colors", ""))
@@ -276,7 +295,7 @@ fn is_noun(word: str) -> bool {
 /// The verbs a noun answers; also the suggestion pool for that noun.
 fn noun_verb_words(noun: str) -> Vec<str> {
     if noun == "calendar" {
-        return ["events", "add", "edit", "delete", "members", "sources"]
+        return ["events", "add", "edit", "delete", "members", "sources", "countdowns", "search", "accounts"]
     }
     if noun == "lists" {
         return ["items", "add", "edit", "delete", "add-item", "edit-item", "delete-item"]
@@ -288,13 +307,13 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["give", "take"]
     }
     if noun == "rewards" {
-        return ["add", "edit", "delete", "redeem", "unredeem"]
+        return ["add", "edit", "delete", "redeem", "unredeem", "show"]
     }
     if noun == "taskbox" {
-        return ["add"]
+        return ["add", "edit", "delete"]
     }
     if noun == "meals" {
-        return ["categories", "sit"]
+        return ["categories", "sit", "unsit", "sit-edit"]
     }
     if noun == "recipes" {
         return ["show", "add", "edit", "delete", "to-list"]
@@ -303,7 +322,7 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["show", "set", "sleep", "alarms", "alarm"]
     }
     if noun == "photos" {
-        return ["show", "download", "delete"]
+        return ["show", "download", "delete", "ids", "caption"]
     }
     if noun == "messages" {
         return ["list", "send", "edit", "show", "delete"]
@@ -1250,7 +1269,40 @@ fn op_meals_categories(st: skylight_cli.tokens.TokenStore, move fid: str) -> Vec
     r
 }
 
-fn op_meals_sit(st: skylight_cli.tokens.TokenStore, move fid: str, move date: str, move category_id: str, move recipe_id: Option<str>) -> skylight_cli.meals.MealSittingRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+fn op_meals_page_rows(st: skylight_cli.tokens.TokenStore, move fid: str, move from: str, move to: str) -> Vec<skylight_cli.meals.MealSittingRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let page = op_meals_get(st, fid, from, to)?
+    page.sittings
+}
+
+fn op_meals_unsit(st: skylight_cli.tokens.TokenStore, move fid: str, move sid: str, move date: str) -> bool needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.meals.delete_meal_sitting_instance(st.access_token.clone(), fid.clone(), sid.clone(), date.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.meals.delete_meal_sitting_instance(fresh.access_token, fid, sid, date)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_meals_sit_edit(st: skylight_cli.tokens.TokenStore, move fid: str, move sid: str, move date: str, move category_id: str, move new_date: str, move recipe_id: Option<str>) -> skylight_cli.meals.MealSittingRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.meals.update_meal_sitting_instance(st.access_token.clone(), fid.clone(), sid.clone(), date, category_id.clone(), recipe_id.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.meals.update_meal_sitting_instance(fresh.access_token, fid, sid, new_date, category_id, recipe_id)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_meals_sit(st: skylight_cli.tokens.TokenStore, move fid: str, move date: str, move category_id: str, move recipe_id: str) -> skylight_cli.meals.MealSittingRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let path = skylight_cli.tokens.default_path()
     let r = try {
         skylight_cli.meals.create_meal_sitting(st.access_token.clone(), fid.clone(), date.clone(), category_id.clone(), recipe_id.clone())?
@@ -2004,6 +2056,48 @@ fn render_recipe_one(r: skylight_cli.meals.RecipeRow) needs { std.sys.Stdio } fa
     if r.meal_category_id is .Some(v) { say("category: ${v}")? }
 }
 
+fn op_calendar_countdowns(st: skylight_cli.tokens.TokenStore, move fid: str, move tz: str) -> Vec<skylight_cli.calendar.EventRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.get_countdowns(st.access_token.clone(), fid.clone(), tz.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.get_countdowns(fresh.access_token, fid, tz)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_calendar_search(st: skylight_cli.tokens.TokenStore, move fid: str, move q: str) -> Vec<skylight_cli.calendar.EventRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.search_calendar_events(st.access_token.clone(), fid.clone(), q.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.search_calendar_events(fresh.access_token, fid, q)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_calendar_accounts(st: skylight_cli.tokens.TokenStore, move fid: str) -> Vec<skylight_cli.calendar.CalendarAccountRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.get_calendar_accounts(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.get_calendar_accounts(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
 // ── noun dispatchers ──
 // One dispatcher per noun: bare noun (or flags only) runs the noun's default
 // action where it has one, a known verb runs, an unknown verb gets the noun
@@ -2032,6 +2126,48 @@ fn calendar_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
             return 0
         }
         render_events(rows)?
+        return 0
+    }
+    if verb == "countdowns" {
+        let tz = (optional_str(args, "--tz") ?? "America/Chicago")
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_calendar_countdowns(st, fid, tz)?
+        if rows.len() == 0 {
+            say("no countdowns")?
+            return 0
+        }
+        render_events(rows)?
+        return 0
+    }
+    if verb == "search" {
+        let q = arg_at(args, 2)
+        if q.len() == 0 {
+            say(verb_synopsis("calendar", "search"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_calendar_search(st, fid, q.clone())?
+        if rows.len() == 0 {
+            say("no events match \"${q}\"")?
+            return 0
+        }
+        render_events(rows)?
+        return 0
+    }
+    if verb == "accounts" {
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_calendar_accounts(st, fid)?
+        if rows.len() == 0 {
+            say("no connected calendar accounts")?
+            return 0
+        }
+        for i in 0..rows.len() {
+            let r = (rows.get_cloned(i) ?? skylight_cli.calendar.CalendarAccountRow { id: "", email: "", provider: "", active_calendars: 0i64 })
+            say("${r.id}  ${r.email}  [${r.provider}]  (${r.active_calendars} calendars)")?
+        }
         return 0
     }
     if verb == "add" {
@@ -2527,6 +2663,20 @@ fn stars_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.F
     0
 }
 
+fn op_reward_show(st: skylight_cli.tokens.TokenStore, move fid: str, move rid: str) -> skylight_cli.rewards.RewardRow needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.rewards.get_reward(st.access_token.clone(), fid.clone(), rid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.rewards.get_reward(fresh.access_token, fid, rid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
 fn rewards_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
     if verb.len() == 0 || verb.starts_with("-") {
@@ -2534,6 +2684,21 @@ fn rewards_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
         let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
         let rows = op_rewards_get(st, fid)?
         render_rewards(rows)?
+        return 0
+    }
+    if verb == "show" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("rewards", "show"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_rewards_get(st, fid.clone())?
+        let rrefs = refs_from_rewards(rows)
+        let .Some(rid) = resolve_ref_or_fail(rrefs, frag, "reward")? else { return 1 }
+        let row = op_reward_show(st, fid, rid.clone())?
+        render_reward_one(row)?
         return 0
     }
     if verb == "add" {
@@ -2801,6 +2966,47 @@ fn meals_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.F
             say(verb_synopsis("meals", "sit"))?
             return 1
         }
+        if !has_flag(args, "--recipe") {
+            say("the wire requires a recipe (meals sit <date> <slot> --recipe <ref>; the API refuses recipeless sittings)")?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let cats = op_meals_categories(st, fid.clone())?
+        let crefs = refs_from_meal_categories(cats)
+        let .Some(cid) = resolve_ref_or_fail(crefs, catfrag, "meal category")? else { return 1 }
+        let rfrag = (optional_str(args, "--recipe") ?? "")
+        let rows = op_recipes_get(st, fid.clone())?
+        let rrefs = refs_from_recipes(rows)
+        let .Some(rid) = resolve_ref_or_fail(rrefs, rfrag, "recipe")? else { return 1 }
+        let row = op_meals_sit(st, fid, date, cid, rid.clone())?
+        render_meal_sitting(row)?
+        return 0
+    }
+    if verb == "unsit" {
+        let sid = arg_at(args, 2)
+        let date = arg_at(args, 3)
+        if sid.len() == 0 || date.len() == 0 {
+            say(verb_synopsis("meals", "unsit"))?
+            return 1
+        }
+        if !has_flag(args, "--yes") {
+            say("meals unsit removes a sitting from the family's plan — find its id with meals --from <date> --to <date>, then pass --yes")?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        op_meals_unsit(st, fid, sid.clone(), date.clone())?
+        say("sitting ${sid} removed from ${date}")?
+        return 0
+    }
+    if verb == "sit-edit" {
+        let date = arg_at(args, 2)
+        let catfrag = arg_at(args, 3)
+        if date.len() == 0 || catfrag.len() == 0 {
+            say(verb_synopsis("meals", "sit-edit"))?
+            return 1
+        }
         let .Some(st) = stored_tokens() else { return 1 }
         let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
         let cats = op_meals_categories(st, fid.clone())?
@@ -2817,7 +3023,24 @@ fn meals_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.F
             }
             .None => .None,
         }
-        let row = op_meals_sit(st, fid, date, cid, recipe)?
+        let new_date = (optional_str(args, "--to") ?? date.clone())
+        if !has_flag(args, "--yes") {
+            say("meals sit-edit changes the family's sitting — review it with meals --from ${date} --to ${date}, then pass --yes")?
+            return 1
+        }
+        let rows = op_meals_page_rows(st, fid.clone(), date.clone(), date.clone())?
+        let target: str = ""
+        for i in 0..rows.len() {
+            let r = (rows.get_cloned(i) ?? skylight_cli.meals.MealSittingRow { id: "", date: .None, summary: .None, meal_category_id: .None, recipe_id: .None })
+            if r.meal_category_id == .Some(cid.clone()) {
+                target = r.id.clone()
+            }
+        }
+        if target.len() == 0 {
+            say("no sitting on ${date} for that slot")?
+            return 1
+        }
+        let row = op_meals_sit_edit(st, fid, target.clone(), date.clone(), cid.clone(), new_date.clone(), recipe)?
         render_meal_sitting(row)?
         return 0
     }
@@ -3410,8 +3633,85 @@ fn messages_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
     1u8
 }
 
+fn op_photo_ids(st: skylight_cli.tokens.TokenStore, move fid: str) -> Vec<skylight_cli.devices.PhotoIdRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.get_photo_ids(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.get_photo_ids(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_photo_caption(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str, move caption: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.set_photo_caption(st.access_token.clone(), fid.clone(), pid.clone(), caption.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.set_photo_caption(fresh.access_token, fid, pid, caption)?
+        }
+        _ => ?,
+    }
+    r
+}
+
 fn photos_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
+    if verb == "ids" {
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let rows = op_photo_ids(st, fid)?
+        for i in 0..rows.len() {
+            let r = (rows.get_cloned(i) ?? skylight_cli.devices.PhotoIdRow { id: "" })
+            say("${r.id}")?
+        }
+        if rows.len() == 0u64 {
+            say("(no photos)")?
+        }
+        return 0
+    }
+    if verb == "caption" {
+        let frag = arg_at(args, 2)
+        let text = arg_at(args, 3)
+        if frag.len() == 0 || text.len() == 0 {
+            say(verb_synopsis("photos", "caption"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        // resolve the fragment against the first feed page's ids
+        let feed = try {
+            skylight_cli.devices.get_messages(fid.clone(), "", st.access_token.clone())?
+        } catch {
+            skylight_cli.api.ApiError.Auth { .. } => {
+                let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), skylight_cli.tokens.default_path())?
+                skylight_cli.devices.get_messages(fid.clone(), "", fresh.access_token)?
+            }
+            _ => ?,
+        }
+        let pid = ""
+        let rows = feed_ids(feed)
+        for i in 0..rows.len() {
+            let id = (rows.get_cloned(i) ?? "")
+            if id == frag {
+                pid = id.clone()
+            }
+        }
+        if pid.len() == 0 {
+            // allow a bare id that is not on the first page
+            pid = frag.clone()
+        }
+        let doc = op_photo_caption(st, fid.clone(), pid, text)?
+        say("caption set")?
+        render_doc(doc)?
+        return 0
+    }
     if verb == "show" {
         let mid = arg_at(args, 2)
         if mid.len() == 0 {
@@ -3965,6 +4265,64 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         return 0
     }
     if cmd == "frames" {
+        let sub = arg_at(args, 1)
+        if sub == "show" {
+            provide { http.Client.Host } {
+                let .Some(st) = stored_tokens() else { return 1 }
+                let fid = try {
+                    resolve_frame_id(st, optional_str(args, "--frame"))?
+                } catch {
+                    skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line("frames", d, true)? }
+                    skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line("frames", d, false)? }
+                    skylight_cli.frames.ApiError.Network { detail: d } => { return fail_line("frames", d, false)? }
+                    _ => { return fail_line("frames", "the frame could not be resolved", false)? }
+                }
+                let doc = try {
+                    skylight_cli.frames.get_frame(st.access_token.clone(), fid.clone())?
+                } catch {
+                    skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line("frames show", d, true)? }
+                    skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line("frames show", d, false)? }
+                    skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line("frames show", d, true)? }
+                    skylight_cli.api.ApiError.Api { detail: d } => { return fail_line("frames show", d, false)? }
+                    _ => { return fail_line("frames show", "the frame fetch failed", false)? }
+                }
+                render_doc(doc)?
+                return 0
+            }
+        }
+        if sub == "rename" {
+            let name = arg_at(args, 2)
+            if name.len() == 0 {
+                say("usage: skylight-cli frames rename <name>")?
+                return 1
+            }
+            provide { http.Client.Host } {
+                let .Some(st) = stored_tokens() else { return 1 }
+                let fid = try {
+                    resolve_frame_id(st, optional_str(args, "--frame"))?
+                } catch {
+                    skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line("frames", d, true)? }
+                    skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line("frames", d, false)? }
+                    skylight_cli.frames.ApiError.Network { detail: d } => { return fail_line("frames", d, false)? }
+                    _ => { return fail_line("frames", "the frame could not be resolved", false)? }
+                }
+                let text = try {
+                    skylight_cli.frames.rename_frame(st.access_token.clone(), fid.clone(), name.clone())?
+                } catch {
+                    skylight_cli.frames.ApiError.Api { detail: d } => { return fail_line("frames rename", d, false)? }
+                    skylight_cli.frames.ApiError.Auth { detail: d } => { return fail_line("frames rename", d, true)? }
+                    skylight_cli.api.ApiError.Api { detail: d } => { return fail_line("frames rename", d, false)? }
+                    skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line("frames rename", d, true)? }
+                    _ => { return fail_line("frames rename", "the rename was refused", false)? }
+                }
+                say("frame renamed")?
+                render_doc(text)?
+                return 0
+            }
+        }
+        if sub.len() > 0 && !sub.starts_with("-") {
+            return unknown_verb("frames", sub)?
+        }
         provide { http.Client.Host } {
             let .Some(st) = stored_tokens() else { return 1 }
             let rows = try {

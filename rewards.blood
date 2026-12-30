@@ -777,6 +777,14 @@ pub fn unredeem_reward(move token: str, frame_id: str, reward_id: str) -> Reward
     parse_one_reward(text, "reward unredeem", reward_id)?
 }
 
+/// One reward's full row (the direct route; getReward).
+pub fn get_reward(move token: str, frame_id: str, move reward_id: str) -> RewardRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = frame_path(frame_id, "/rewards/${reward_id}")?
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    parse_one_reward(text, "reward fetch", reward_id)?
+}
+
 /// The frame's task box: unscheduled chore templates.
 pub fn get_task_box(move token: str, frame_id: str) -> Vec<TaskBoxRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
     let path = frame_path(frame_id, "/task_box/items")?

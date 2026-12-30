@@ -373,6 +373,35 @@ pub fn delete_message(move token: str, frame_id: str, id: str) -> str needs { ht
     text
 }
 
+/// Photo-id fragments from a feed page's raw document ({data: [{id: "…"}]}).
+pub fn feed_ids(move text: str) -> Vec<str> {
+    let doc = try {
+        std.json.decode<PhotoIdsShape>(text)?
+    } catch {
+        std.json.Bad { .. } => return [],
+    }
+    let rows = (doc.data ?? [])
+    let out: Vec<str> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? FeedIdItem { id: .None })
+        match item.id {
+            .Some(id) => out.push(id.clone()),
+            .None => continue,
+        }
+    }
+    out
+}
+
+@derive(std.Json)
+struct FeedIdItem {
+    id: Option<str>
+}
+
+@derive(std.Json)
+struct PhotoIdsShape {
+    data: Option<Vec<FeedIdItem>>
+}
+
 pub struct DeliveryRow {
     pub id: str
     pub body: str

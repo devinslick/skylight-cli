@@ -17,7 +17,7 @@ fn lists_doc() -> str {
 }
 
 fn list_detail_doc() -> str {
-    "{\"data\": {\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Groceries\", \"kind\": \"shopping\", \"color\": \"#A8D4D3\"}}, \"included\": [{\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Milk\", \"status\": \"pending\"}}, {\"id\": \"i2\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Eggs\", \"status\": \"completed\"}}]}"
+    "{\"data\": [{\"id\": \"i1\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Milk\", \"status\": \"pending\"}}, {\"id\": \"i2\", \"type\": \"list_items\", \"attributes\": {\"label\": \"Eggs\", \"status\": \"completed\"}}]}"
 }
 
 fn created_list_doc() -> str {
@@ -74,8 +74,8 @@ test "list items come back from the included member with their completed flags" 
     }
 }
 
-test "a list detail without included items is an empty item list" {
-    provide { http.Client.Stub(stub_replying("{\"data\": {\"id\": \"l1\", \"type\": \"lists\", \"attributes\": {\"label\": \"Groceries\"}}}")) } {
+test "a list with no items is an empty item list" {
+    provide { http.Client.Stub(stub_replying("{\"data\": []}")) } {
         let items = get_list_items("at-token", "f1", "l1")?
         assert items.len() == 0
     }

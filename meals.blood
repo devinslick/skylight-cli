@@ -182,7 +182,7 @@ struct OneRecipeDoc {
 struct CreateSittingBody {
     date: str
     meal_category_id: str
-    @std.Json(omit_empty: true) meal_recipe_id: Option<str>
+    meal_recipe_id: str
 }
 
 /// Recipe create is a flat plain-JSON body: `summary` and `description` are
@@ -421,12 +421,14 @@ pub fn get_meal_categories(move token: str, move frame_id: str) -> Vec<MealCateg
 /// Schedule a meal into a slot on a date (plain-JSON body). Omit `recipe_id`
 /// to block out the slot without picking a recipe. Returns the echoed
 /// sitting; when the echo carries no id, the row comes back with an empty id.
-pub fn create_meal_sitting(move token: str, move frame_id: str, move date: str, move meal_category_id: str, move recipe_id: Option<str> = .None) -> MealSittingRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+/// The recipe is REQUIRED on the current API (wire-verified 2026-12-29:
+/// omitting it — or null — answers 422 `meal_recipe can't be blank`; the
+/// old block-the-slot shape did not reproduce). `summary` is derived and
+/// refused when sent.
+pub fn create_meal_sitting(move token: str, move frame_id: str, move date: str, move meal_category_id: str, move recipe_id: str) -> MealSittingRow needs { http.Client } fails { skylight_cli.api.ApiError } {
     guard_id(frame_id.clone(), "the frame id")?
     guard_id(meal_category_id.clone(), "the meal category id")?
-    if recipe_id is .Some(r) {
-        guard_id(r.clone(), "the recipe id")?
-    }
+    guard_id(recipe_id.clone(), "the recipe id")?
     let path = "/api/frames/${frame_id}/meals/sittings"
     let what = "POST ${path}"
     let body = std.json.encode<CreateSittingBody>(CreateSittingBody {
@@ -440,16 +442,20 @@ pub fn create_meal_sitting(move token: str, move frame_id: str, move date: str, 
         body: body
         what: what
     })?
+    // the reply's data is an ARRAY of sitting rows (wire-verified
+    // 2026-12-28/29); the old single-object decode refused every real echo
     let doc = try {
-        std.json.decode<OneSittingDoc>(text)?
+        std.json.decode<SittingsDoc>(text)?
     } catch {
         std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON meal sitting response (${skylight_cli.signin.body_hint(text)})" },
     }
-    match doc.data {
-        .Some(item) => match sitting_row(item) {
-            .Some(row) => row
-            .None => fallback_sitting_row(),
-        }
+    let rows = (doc.data ?? [])
+    if rows.len() == 0u64 {
+        return fallback_sitting_row()
+    }
+    let first = (rows.get_cloned(0) ?? SittingItem { id: .None, attributes: .None, relationships: .None })
+    match sitting_row(first) {
+        .Some(r) => r
         .None => fallback_sitting_row(),
     }
 }
@@ -457,6 +463,62 @@ pub fn create_meal_sitting(move token: str, move frame_id: str, move date: str, 
 /// The frame's recipes. `include` mirrors the reference client's default
 /// (`meal_category`): the related slot records ride in the JSON:API
 /// `included` member.
+/// Remove a sitting from a date (the wire's instances/{date} delete,
+/// wire-verified 2026-12-29). The sitting id is the row id the sittings
+/// window echoed; 404s on parent/recurring rows whose instance date differs.
+pub fn delete_meal_sitting_instance(move token: str, move frame_id: str, move sitting_id: str, move date: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "removing the meal sitting"
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(sitting_id.clone(), "the sitting id")?
+    skylight_cli.api.delete_json("/api/frames/${frame_id}/meals/sittings/${sitting_id}/instances/${date}", token, what)?
+    true
+}
+
+/// Move or re-recipe a sitting on a date (the wire's instances/{date} PUT,
+/// wire-verified 2026-12-29). Body = the create's flat shape; the reply's
+/// data is an array of sitting rows.
+pub fn update_meal_sitting_instance(move token: str, move frame_id: str, move sitting_id: str, move date: str, move meal_category_id: str, move recipe_id: Option<str>) -> MealSittingRow needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "editing the meal sitting"
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(sitting_id.clone(), "the sitting id")?
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"date\": ")
+    out.push_str(quoted(date))
+    out.push_str(", \"meal_category_id\": ")
+    out.push_str(quoted(meal_category_id))
+    out.push_str(", \"meal_recipe_id\": ")
+    match recipe_id {
+        .Some(r) => out.push_str(quoted(r))
+        .None => out.push_str("null"),
+    }
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    let text = skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/meals/sittings/${sitting_id}/instances/${date}"
+        token: token
+        body: payload
+        what: what.clone()
+    })?
+    let doc = try {
+        std.json.decode<SittingsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON ${what} response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    if rows.len() == 0u64 {
+        return fallback_sitting_row()
+    }
+    let first = (rows.get_cloned(0) ?? SittingItem { id: .None, attributes: .None, relationships: .None })
+    match sitting_row(first) {
+        .Some(r) => r
+        .None => fallback_sitting_row(),
+    }
+}
+
 pub fn get_recipes(move token: str, move frame_id: str, move include: str = "meal_category") -> Vec<RecipeRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
     guard_id(frame_id.clone(), "the frame id")?
     let path = "/api/frames/${frame_id}/meals/recipes"

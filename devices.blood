@@ -659,3 +659,61 @@ pub fn get_device_raw(move frame_id: str, move device_id: str, move token: str) 
     let what = "GET /api/frames/${fid}/devices/${did}"
     skylight_cli.api.get_json("/api/frames/${fid}/devices/${did}", [], token, what)?
 }
+
+pub struct PhotoIdRow {
+    pub id: str
+}
+
+@derive(std.Json)
+struct PhotoIdItem {
+    id: Option<str>
+}
+
+@derive(std.Json)
+struct PhotoIdsDoc {
+    data: Option<Vec<PhotoIdItem>>
+}
+
+/// All photo ids on the frame (listPhotoIds — {data: [{id, type: "id"}]},
+/// the feed's pagination shape; verified-live 2026-12-30).
+pub fn get_photo_ids(move token: str, move frame_id: str) -> Vec<PhotoIdRow> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let path = "/api/frames/${frame_id}/messages/all_ids"
+    let what = "GET ${path}"
+    let text = skylight_cli.api.get_json(path, [], token, what)?
+    let doc = try {
+        std.json.decode<PhotoIdsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON photo-ids response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let rows = (doc.data ?? [])
+    let out: Vec<PhotoIdRow> = []
+    for i in 0..rows.len() {
+        let item = (rows.get_cloned(i) ?? PhotoIdItem { id: .None })
+        match item.id {
+            .Some(id) => out.push(PhotoIdRow { id: id.clone() }),
+            .None => continue,
+        }
+    }
+    out
+}
+
+/// Set a photo's caption (updatePhotoCaption — flat PUT {caption};
+/// verified-live 2026-12-30). Returns the echoed document, raw.
+pub fn set_photo_caption(move token: str, move frame_id: str, move photo_id: str, move caption: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let what = "setting the photo caption"
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"caption\": ")
+    out.push_str(quoted(caption))
+    out.push_str("}")
+    let payload = try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/messages/${photo_id}/caption"
+        token: token
+        body: payload
+        what: what
+    })?
+}

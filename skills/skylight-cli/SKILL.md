@@ -75,7 +75,11 @@ calls text messages "Messages" (wire: `/nudges`) and the photo stream
 "Photos" (wire: `/messages`) — the CLI matches the labels. When adding a
 noun, also touch every hardcoded list: `is_noun` (missing it silently
 routes the noun to the banner), `noun_verb_words`, the dispatch chain,
-`verb_synopsis`, the help wall, and the banner's top-level words.
+`verb_synopsis`, the help wall, and the banner's top-level words. A RENAME
+or a split (one noun becoming two) sweeps the same lists plus the help
+wall's section headings and the tests that encode the noun list and its
+count — a noun screen can read right while the banner and the wall still
+describe the old resource.
 - **Range reads use `--from/--to`** (ISO dates); calendar times render UTC
   unless `--tz` is given.
 - **Tokens are secrets.** They live `0600` in the token store and are never
@@ -103,8 +107,13 @@ proved the Messages delivery gate that way.
 - `photos download` and the feed walk need the module's default page
   token; an empty page token serves a different page.
 - `taskbox add` sends a FLAT body (`{summary, reward_points, ...}`) — the JSON:API envelope is refused 422, and the stars key is `reward_points` (a `points` key is silently ignored). `taskbox edit`/`delete` close the orphan problem.
+- `lists edit-item` sends `{label, status}` — the wire's completion key is
+  `status` (`"completed"`/`"pending"`); a `completed: true` bool is silently
+  ignored through both PUT and PATCH (wire-verified).
 - `messages delete` on a recurring message removes the whole series; the
   listing expands series into per-occurrence rows sharing the parent id.
+  `messages deliveries` reads the render ledger — its window caps at 62
+  days (422 otherwise).
 - `messages send --to` takes people fragments ("tabi"); recipients are the
   named profile categories the UI's Send To checkboxes bind to.
   `--voice off` maps to the wire value `silent` (`null` is rejected with a
@@ -130,6 +139,13 @@ assuming a bug.
 
 ## Iterating on behavior
 
+`blood` is not on PATH: it lives at `~/.blood/toolchains/<version>/blood`
+(the version `package.blood` pins) — prepend that directory. For a help- or
+docs-only change, verify with `blood check`, `blood lint`, `blood test` in
+CI's order and a build to a scratch path (`blood build -o
+<scratch>/skylight-cli-dev`) read back with `<build>`, `<build> help` and
+`<build> skill` — the installed binary stays the release until self-update.
+
 For iterative live testing, build locally and skip the release cycle:
 `blood build -o ~/.local/bin/skylight-cli` takes seconds and the very next
 command runs the new binary. Probe on the real account, iterate until the
@@ -147,6 +163,7 @@ and fails on drift. Verify a published release with
 `python3 scripts/verify_release_assets.py vX.Y.Z` (header magic + the
 GitHub `digest` + the published `.sha256` sidecar, per asset). Contracts discovered live go into
 the spec first (see "Where the wire's truth lives"); routes the CLI
-deliberately leaves unimplemented are listed in `docs/spec-audit.md`.
+deliberately leaves unimplemented are listed in `docs/spec-audit.md`, and
+the plan for reaching full wire coverage is `docs/coverage-plan.md`.
 [references/nudges-api.md](references/nudges-api.md) keeps the Messages
 probing notes.

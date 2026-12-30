@@ -82,6 +82,12 @@ struct ListDetailDoc {
     included: Option<Vec<ItemResource>>
 }
 
+/// The direct items route (listListItems) replies with items in `data`.
+@derive(std.Json)
+struct ItemsDoc {
+    data: Option<Vec<ItemResource>>
+}
+
 @derive(std.Json)
 struct SingleItemDoc {
     data: Option<ItemResource>
@@ -272,10 +278,11 @@ pub fn get_list_items(move token: str, move frame_id: str, move list_id: str) ->
     let what = "fetching the list items"
     let fid = checked_id(frame_id, what)?
     let lid = checked_id(list_id, what)?
-    let params: Vec<skylight_cli.api.Pair> = [skylight_cli.api.Pair { name: "include", value: "list_items" }]
-    let text = api_get("/api/frames/${fid}/lists/${lid}", params, token, what)?
-    let doc: ListDetailDoc = decode_doc(text, what)?
-    let items = match doc.included {
+    // the wire's dedicated items route (listListItems) — the old read rode
+    // include=list_items on the list detail; same rows, one less join
+    let text = api_get("/api/frames/${fid}/lists/${lid}/list_items", [], token, what)?
+    let doc: ItemsDoc = decode_doc(text, what)?
+    let items = match doc.data {
         .Some(v) => v,
         .None => return [],
     }
