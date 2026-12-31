@@ -101,6 +101,13 @@ token server-side; the local store is cleared either way).
 ## Accounting
 
 142 rows = 63 covered + 6 verb-duplicates + 73 features. Waves 1-5 cover all
-73. Suggested cadence: one wave per session-sized effort, releases 0.6.0
-(wave 1), 0.6.x per following wave — the matrix's CLI column climbs to full
-coverage as the waves land.
+73.
+
+## Release policy (Devin, 2026-12-30)
+
+**NO tag or release until full coverage.** All waves iterate locally
+(`blood build`/`test`/`lint` + live probes); the runners run once, at the
+single v0.6.0 release when every wave is landed. That release carries
+proper release notes (feature-complete summary, not a placeholder) and the
+v0.6.0 tag name. Wave-1's premature tag+release was deleted on correction;
+its commits stay on main and fold into the final v0.6.0.
