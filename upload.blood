@@ -1,0 +1,356 @@
+namespace skylight_cli.upload;
+
+// upload.blood — wave 4: the photo upload pipeline.
+//
+// Three steps, per the spec (skylight-api):
+//   1. GET /api/messages/cloud_upload_credentials — short-lived S3
+//      credentials (verified-live).
+//   2. An AWS SigV4-signed PUT of the bytes to the bucket — off this
+//      server. The bucket policy requires signing amz-sdk-invocation-id,
+//      amz-sdk-request, if-none-match (*) and x-amz-user-agent alongside
+//      the standard SigV4 headers; omitting any returns 403 AccessDenied.
+//   3. POST /api/messages/uploads with the returned key and the quoted
+//      ETag — creates the feed rows; message_ids[0] is the photo's feed
+//      row id (verified-live).
+//
+// The credentials response is validated strictly before anything is
+// signed: a 200 with missing keys, a bracketed bucket or an empty prefix
+// is a failure — a tampered response must not steer the signed PUT.
+
+pub struct UploadCreds {
+    pub access_key_id: str
+    pub secret_access_key: str
+    pub session_token: str
+    pub bucket: str
+    pub r#region: str
+    pub key_prefix: str
+}
+
+@derive(std.Json)
+struct CredsInner {
+    access_key_id: Option<str>
+    secret_access_key: Option<str>
+    session_token: Option<str>
+}
+
+@derive(std.Json)
+struct CredsData {
+    credentials: Option<CredsInner>
+    bucket: Option<str>
+    r#region: Option<str>
+    key_prefix: Option<str>
+}
+
+@derive(std.Json)
+struct UploadCredsDoc {
+    data: Option<CredsData>
+}
+
+@derive(std.Json)
+struct NotifyFileUpload {
+    bucket: Option<str>
+    etag: Option<str>
+    key: Option<str>
+}
+
+@derive(std.Json)
+struct NotifyIds {
+    message_ids: Option<Vec<str>>
+}
+
+@derive(std.Json)
+struct NotifyData {
+    data: Option<NotifyIds>
+}
+
+/// Lowercase hex of any byte slice (std.text.to_hex wants a Vec).
+pub fn hex_of(bytes: Vec<u8>) -> str {
+    std.text.to_hex(bytes)
+}
+
+fn vec32(tag: [u8; 32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..32u64 {
+        out.push(tag[i])
+    }
+    out
+}
+
+/// SHA-256 of a str, lowercase hex.
+pub fn sha256_hex(s: str) -> str {
+    hex_of(vec32(std.crypto.sha256(std.bytes.of_str(s))))
+}
+
+/// HMAC-SHA-256 of a str under a byte key, lowercase hex.
+pub fn hmac_hex(key: [u8], data: str) -> str {
+    hex_of(vec32(std.crypto.hmac_sha256(key, std.bytes.of_str(data))))
+}
+
+/// HMAC-SHA-256 of bytes under bytes, kept as bytes (the key chain).
+fn hmac_bytes(key: [u8], data: [u8]) -> [u8; 32] {
+    std.crypto.hmac_sha256(key, data)
+}
+
+/// AWS URI encoding: every byte outside A-Za-z0-9-._~ becomes %XX
+/// (uppercase). Slashes stay literal for object keys unless asked.
+pub fn aws_uri_encode(s: str, encode_slash: bool) -> str {
+    let raw: [u8] = s
+    let out = std.bytes.Bytes.new()
+    for i in 0..raw.len() {
+        let c = raw[i]
+        let keep = (c >= 65u8 && c <= 90u8)
+            || (c >= 97u8 && c <= 122u8)
+            || (c >= 48u8 && c <= 57u8)
+            || c == 45u8
+            || c == 46u8
+            || c == 95u8
+            || c == 126u8
+            || (c == 47u8 && !encode_slash)
+        if keep {
+            out.push_byte(c)
+        } else {
+            out.push_str("%")
+            let hi = (c >> 4u8).to_u64()
+            let lo = (c & 15u8).to_u64()
+            out.push_str(hex_digit(hi))
+            out.push_str(hex_digit(lo))
+        }
+    }
+    try {
+        out.into_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+}
+
+fn hex_digit(v: u64) -> str {
+    if v < 10u64 { return "${v}" }
+    let b = std.bytes.Bytes.new()
+    b.push_byte((55u64 + v).to_u8())
+    b.into_str_lossy()
+}
+
+/// (x-amz-date stamp, scope date) for right now, UTC.
+pub fn amz_now() -> (str, str) needs { std.sys.Clock } {
+    let dt = std.time.utc(std.sys.Clock.wall())
+    (std.time.format_civil(dt, "%Y%m%dT%H%M%SZ"), std.time.format_civil(dt, "%Y%m%d"))
+}
+
+/// The SigV4 signing-key chain: AWS4<secret> → date → region → s3 → aws4_request.
+fn str_take32(move s: str) -> str {
+    if s.len() <= 32u64 { return s }
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.new()
+    for i in 0..32u64 {
+        out.push_byte(bytes[i])
+    }
+    out.into_str_lossy()
+}
+
+pub fn signing_key(secret: str, scope_date: str, r#region: str) -> [u8; 32] {
+    let k_date = hmac_bytes(std.bytes.of_str("AWS4${secret}"), std.bytes.of_str(scope_date))
+    let k_region = hmac_bytes(k_date, std.bytes.of_str(r#region))
+    let k_service = hmac_bytes(k_region, std.bytes.of_str("s3"))
+    hmac_bytes(k_service, std.bytes.of_str("aws4_request"))
+}
+
+/// The full Authorization header for a PUT of an object under `key`.
+pub fn sigv4_authorization(creds: UploadCreds, host: str, key: str, amz_date: str, scope_date: str, payload_hash: str) -> str {
+    let invocation_id = str_take32(hex_of(vec32(std.crypto.sha256(std.bytes.of_str("skylight-cli-${key}-${amz_date}")))))
+    let canonical_uri = "/${aws_uri_encode(key, false)}"
+    let canonical_headers = "amz-sdk-invocation-id:${invocation_id}\namz-sdk-request:attempt=1; max=1\nhost:${host}\nif-none-match:*\nx-amz-content-sha256:${payload_hash}\nx-amz-date:${amz_date}\nx-amz-security-token:${creds.session_token}\nx-amz-user-agent:skylight-cli/${skylight_cli.VERSION}\n"
+    let signed_headers = "amz-sdk-invocation-id;amz-sdk-request;host;if-none-match;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-user-agent"
+    let canonical_request = "PUT\n${canonical_uri}\n\n${canonical_headers}\n${signed_headers}\n${payload_hash}"
+    let scope = "${scope_date}/${creds.r#region}/s3/aws4_request"
+    let string_to_sign = "AWS4-HMAC-SHA256\n${amz_date}\n${scope}\n${sha256_hex(canonical_request)}"
+    let k = signing_key(creds.secret_access_key, scope_date, creds.r#region)
+    let signature = hmac_hex(k, string_to_sign)
+    "AWS4-HMAC-SHA256 Credential=${creds.access_key_id}/${scope}, SignedHeaders=${signed_headers}, Signature=${signature}"
+}
+
+/// Step 1: the short-lived S3 credentials. The shape is validated strictly
+/// (the spec's tamper rule) before any caller signs with it.
+pub fn fetch_upload_credentials(move token: str) -> UploadCreds needs { http.Client } fails { skylight_cli.api.ApiError } {
+    parse_creds(get_credentials_raw(token))?
+}
+
+fn get_credentials_raw(move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.get_json("/api/messages/cloud_upload_credentials", [], token, "GET cloud_upload_credentials")?
+}
+
+pub fn parse_creds(move text: str) -> UploadCreds fails { skylight_cli.api.ApiError } {
+    let doc = try {
+        std.json.decode<UploadCredsDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON credentials response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let data = match doc.data {
+        .Some(d) => d
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response has no data member" },
+    }
+    let c = match data.credentials {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response carries no credentials object" },
+    }
+    let bucket = match data.bucket {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response carries no bucket" },
+    }
+    let rgn = match data.r#region {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response carries no region" },
+    }
+    let prefix = match data.key_prefix {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response carries no key_prefix" },
+    }
+    let ak = match c.access_key_id {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response carries no access_key_id" },
+    }
+    let sk = match c.secret_access_key {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response carries no secret_access_key" },
+    }
+    let st = match c.session_token {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "credentials response carries no session_token" },
+    }
+    // the tamper checks: a bracketed bucket or an empty prefix must fail
+    // before anything is signed
+    if bucket.contains("[") || bucket.contains("]") {
+        fail skylight_cli.api.ApiError.Api { detail: "the credentials' bucket looks malformed (brackets) — refusing to sign" }
+    }
+    if bucket.len() == 0 || rgn.len() == 0 || prefix.len() == 0 || ak.len() == 0 || sk.len() == 0 || st.len() == 0 {
+        fail skylight_cli.api.ApiError.Api { detail: "the credentials response is incomplete — refusing to sign" }
+    }
+    UploadCreds {
+        access_key_id: ak
+        secret_access_key: sk
+        session_token: st
+        bucket: bucket
+        r#region: rgn
+        key_prefix: prefix
+    }
+}
+
+/// Step 2: the SigV4-signed PUT of the bytes. Answers with the ETag
+/// (already double-quoted by S3).
+pub fn put_object(move creds: UploadCreds, move key: str, move data: Vec<u8>) -> str needs { http.Client, std.sys.Clock } fails { skylight_cli.api.ApiError, http.InvalidHeader } {
+    let (amz_date, scope_date) = amz_now()
+    let host = "${creds.bucket}.s3.${creds.r#region}.amazonaws.com"
+    let url = "https://${host}/${aws_uri_encode(key, false)}"
+    let payload_hash = hex_of(vec32(std.crypto.sha256(data)))
+    let auth = sigv4_authorization(creds, host, key, amz_date, scope_date, payload_hash)
+    let body_vec: Vec<u8> = []
+    for i in 0..data.len() {
+        body_vec.push((data.get_cloned(i) ?? 0u8))
+    }
+    let req = http.ClientRequest.put(url)
+        .with_added_header("Authorization", auth)?
+        .with_added_header("x-amz-date", amz_date)?
+        .with_added_header("x-amz-content-sha256", payload_hash)?
+        .with_added_header("x-amz-security-token", creds.session_token)?
+        .with_added_header("amz-sdk-invocation-id", str_take32(hex_of(vec32(std.crypto.sha256(std.bytes.of_str("skylight-cli-${key}-${amz_date}"))))))?
+        .with_added_header("amz-sdk-request", "attempt=1; max=1")?
+        .with_added_header("if-none-match", "*")?
+        .with_added_header("x-amz-user-agent", "skylight-cli/${skylight_cli.VERSION}")?
+        .with_bytes_body(body_vec)
+    let resp = try {
+        http.Client.execute(req)?
+    } catch {
+        e => fail skylight_cli.api.ApiError.Network { detail: "the S3 PUT failed: ${std.text.show(e)}" },
+    }
+    if !resp.is_ok() {
+        let rb: [u8] = resp.bytes()
+        let body = std.bytes.Bytes.new()
+        for i in 0..rb.len() {
+            body.push_byte(rb[i])
+        }
+        let hint = body.into_str_lossy()
+        fail skylight_cli.api.ApiError.Api { detail: "the S3 PUT answered ${resp.status}: ${skylight_cli.signin.body_hint(hint)}" }
+    }
+    match resp.header("ETag") {
+        .Some(v) => v
+        .None => fail skylight_cli.api.ApiError.Api { detail: "the S3 PUT answered without an ETag" },
+    }
+}
+
+/// Step 3: register the completed upload. Answers with the created feed
+/// row ids; message_ids[0] is the photo's feed row id.
+pub fn notify_upload(move token: str, move bucket: str, move key: str, move etag: str, move frame_ids: Vec<str>, move ext: str, move caption: str) -> Vec<str> needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let body = notify_body(bucket, key, etag, frame_ids, ext, caption)
+    parse_notify_ids(notify_raw(token, body))?
+}
+
+pub fn notify_body(move bucket: str, move key: str, move etag: str, move frame_ids: Vec<str>, move ext: str, move caption: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"file_upload\": {\"bucket\": ")
+    out.push_str(quoted(bucket))
+    out.push_str(", \"etag\": ")
+    out.push_str(quoted(etag))
+    out.push_str(", \"key\": ")
+    out.push_str(quoted(key))
+    out.push_str("}, \"frame_ids\": [")
+    for i in 0..frame_ids.len() {
+        let id = (frame_ids.get_cloned(i) ?? "")
+        if i > 0u64 {
+            out.push_str(", ")
+        }
+        out.push_str(quoted(id))
+    }
+    out.push_str("], \"caption\": ")
+    out.push_str(quoted(caption))
+    out.push_str(", \"ext\": ")
+    out.push_str(quoted(ext))
+    out.push_str("}")
+    try {
+        out.into_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+}
+
+fn notify_raw(move token: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/messages/uploads"
+        token: token
+        body: body
+        what: "POST uploads"
+    })?
+}
+
+pub fn parse_notify_ids(move text: str) -> Vec<str> fails { skylight_cli.api.ApiError } {
+    // the ids arrive as JSON NUMBERS (the spec's schema said strings —
+    // live 2026-12-30: {"data":{"message_ids":[2003584013]}}); accept both
+    let doc = try {
+        std.json.decode<std.json.Value>(text)?
+    } catch {
+        std.json.Bad { .. } => fail skylight_cli.api.ApiError.Api { detail: "non-JSON uploads response (${skylight_cli.signin.body_hint(text)})" },
+    }
+    let data = try {
+        doc.get("data")?
+    } catch {
+        std.NotFound { .. } => fail skylight_cli.api.ApiError.Api { detail: "uploads response has no data member" },
+    }
+    let ids = try {
+        data.get("message_ids")?
+    } catch {
+        std.NotFound { .. } => fail skylight_cli.api.ApiError.Api { detail: "uploads response carries no message_ids" },
+    }
+    let out: Vec<str> = []
+    let n: u64 = ids.len()
+    for i in 0..n {
+        let item = try {
+            ids.at(i)?
+        } catch {
+            std.NotFound { .. } => continue
+        }
+        if item.as_str() is .Some(s) {
+            out.push(s)
+        } else if item.as_u64() is .Some(num) {
+            out.push("${num}")
+        }
+    }
+    out
+}

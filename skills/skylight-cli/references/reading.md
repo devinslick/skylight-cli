@@ -100,7 +100,9 @@ image is not exposed by Skylight's API** — nothing reports it.
 skylight-cli messages list --from 2026-12-01 --to 2027-01-31 [--raw]
 skylight-cli messages show <message-id>
 skylight-cli messages deliveries [--from D --to D]  # the render ledger
-skylight-cli photos ids                              # every photo id on the frame
+skylight-cli photos ids
+skylight-cli photos comments <photo-ref>            # a photo's comments
+skylight-cli photos likes <photo-ref>                              # every photo id on the frame
 skylight-cli photos caption <photo-id> <text>        # set a caption (empty string needs the API)
 ```
 

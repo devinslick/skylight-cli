@@ -118,6 +118,27 @@ The settings bodies are server-evolving objects: read first, then send the
 same shape back with your changes. The nudge (message) settings carry
 nudge_reaction as a NESTED object — a flat scalar answers 422.
 
+## Photos: upload, comments, likes
+
+```shell
+skylight-cli photos upload <file> [--caption TEXT]
+skylight-cli photos comments <photo-ref>            # list
+skylight-cli photos comment <photo-ref> <text>      # add
+skylight-cli photos comment-delete <photo-ref> <comment-id>
+skylight-cli photos likes <photo-ref>               # list ({data: null} when none)
+skylight-cli photos like <photo-ref>
+skylight-cli photos unlike <photo-ref>
+```
+
+The upload is a three-step pipeline: the API hands out short-lived S3
+credentials, the CLI performs an AWS SigV4-signed PUT (the bucket policy
+requires signing amz-sdk-invocation-id, amz-sdk-request, if-none-match
+(*) and x-amz-user-agent), and POST /api/messages/uploads registers the
+key + ETag. message_ids[0] is the photo's feed row id; a photo is
+addressable (show/delete) only once it has finished processing.
+Credentials are validated strictly before signing — a bracketed bucket
+or an empty prefix refuses rather than steering the signed PUT.
+
 ## Albums
 
 ```shell

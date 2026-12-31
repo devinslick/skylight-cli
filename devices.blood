@@ -906,3 +906,70 @@ pub fn remove_photos_from_album(move token: str, move frame_id: str, move album_
         what: what
     })?
 }
+
+@derive(std.Json)
+struct CommentAttrs {
+    body: Option<str>
+}
+
+@derive(std.Json)
+struct CommentItem {
+    id: Option<str>
+    attributes: Option<CommentAttrs>
+}
+
+@derive(std.Json)
+struct CommentsDoc {
+    data: Option<Vec<CommentItem>>
+}
+
+/// List a photo's comments (verified-live; {data: [...], meta}).
+pub fn list_comments(move token: str, move frame_id: str, move photo_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.get_json("/api/frames/${frame_id}/messages/${photo_id}/comments", [], token, "GET comments")?
+}
+
+/// Add a comment to a photo (verified-live; answers the comment echo).
+pub fn add_comment(move token: str, move frame_id: str, move photo_id: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"body\": ")
+    out.push_str(quoted(body))
+    out.push_str("}")
+    let payload = try {
+        out.into_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/messages/${photo_id}/comments"
+        token: token
+        body: payload
+        what: "POST comment"
+    })?
+}
+
+/// Delete one comment (verified-live; 200).
+pub fn delete_comment(move token: str, move frame_id: str, move photo_id: str, move comment_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.delete_json("/api/frames/${frame_id}/messages/${photo_id}/comments/${comment_id}", token, "DELETE comment")?
+    true
+}
+
+/// List a photo's likes (verified-live; {data: null} when none).
+pub fn list_likes(move token: str, move frame_id: str, move photo_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.get_json("/api/frames/${frame_id}/messages/${photo_id}/likes", [], token, "GET likes")?
+}
+
+/// Like a photo (verified-live; answers the like echo).
+pub fn like_photo(move token: str, move frame_id: str, move photo_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/messages/${photo_id}/likes"
+        token: token
+        body: "{}"
+        what: "POST like"
+    })?
+}
+
+/// Unlike a photo (verified-live; 200).
+pub fn unlike_photo(move token: str, move frame_id: str, move photo_id: str) -> bool needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.delete_json("/api/frames/${frame_id}/messages/${photo_id}/likes", token, "DELETE like")?
+    true
+}

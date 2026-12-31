@@ -1,0 +1,69 @@
+namespace skylight_cli.upload;
+
+test "sha256 known vectors" {
+    std.test.assert_eq_str("sha256 empty", skylight_cli.upload.sha256_hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    std.test.assert_eq_str("sha256 abc", skylight_cli.upload.sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+}
+
+test "hmac known vector" {
+    std.test.assert_eq_str("hmac fox", skylight_cli.upload.hmac_hex(std.bytes.of_str("key"), "The quick brown fox jumps over the lazy dog"), "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")
+}
+
+test "aws uri encoding" {
+    std.test.assert_eq_str("plain", skylight_cli.upload.aws_uri_encode("abc-._~123", true), "abc-._~123")
+    std.test.assert_eq_str("space", skylight_cli.upload.aws_uri_encode("a b", true), "a%20b")
+    std.test.assert_eq_str("slash kept for keys", skylight_cli.upload.aws_uri_encode("prefix/dir/file name.jpg", false), "prefix/dir/file%20name.jpg")
+    std.test.assert_eq_str("slash encoded for canonical", skylight_cli.upload.aws_uri_encode("prefix/dir", true), "prefix%2Fdir")
+}
+
+test "sigv4 canonical request shape" {
+    let creds = skylight_cli.upload.UploadCreds {
+        access_key_id: "AKIDEXAMPLE"
+        secret_access_key: "secret"
+        session_token: "tok"
+        bucket: "examplebucket"
+        r#region: "us-east-1"
+        key_prefix: "uploads/123"
+    }
+    let auth = skylight_cli.upload.sigv4_authorization(creds, "examplebucket.s3.us-east-1.amazonaws.com", "uploads/123/test.jpg", "20130524T000000Z", "20130524", "44ce7dd67c959e0d3524ffac1771dfbba87db2b5b43d7ac79bcfd25fed4ec6ed")
+    assert auth.contains("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=amz-sdk-invocation-id;amz-sdk-request;host;if-none-match;x-amz-content-sha256;x-amz-date;x-amz-security-token;x-amz-user-agent, Signature=")
+}
+
+test "credentials tamper checks refuse malformed shapes" {
+    let ok = skylight_cli.upload.parse_creds("{\"data\":{\"credentials\":{\"access_key_id\":\"ak\",\"secret_access_key\":\"sk\",\"session_token\":\"st\"},\"bucket\":\"b\",\"region\":\"us-east-1\",\"key_prefix\":\"p/\"}}")?
+    std.test.assert_eq_str("bucket", ok.bucket, "b")
+    let brackets = try {
+        skylight_cli.upload.parse_creds("{\"data\":{\"credentials\":{\"access_key_id\":\"ak\",\"secret_access_key\":\"sk\",\"session_token\":\"st\"},\"bucket\":\"[b]\",\"region\":\"us-east-1\",\"key_prefix\":\"p/\"}}")?
+        false
+    } catch {
+        skylight_cli.api.ApiError.Api { .. } => true
+        skylight_cli.api.ApiError.Network { detail: d } => { std.test.fail_msg("unexpected network failure: ${d}"); false }
+        _ => { std.test.fail_msg("unexpected failure kind"); false }
+    }
+    assert brackets
+    let empty = try {
+        skylight_cli.upload.parse_creds("{\"data\":{\"credentials\":{\"access_key_id\":\"\",\"secret_access_key\":\"sk\",\"session_token\":\"st\"},\"bucket\":\"b\",\"region\":\"us-east-1\",\"key_prefix\":\"p/\"}}")?
+        false
+    } catch {
+        skylight_cli.api.ApiError.Api { .. } => true
+        skylight_cli.api.ApiError.Network { detail: d } => { std.test.fail_msg("unexpected network failure: ${d}"); false }
+        _ => { std.test.fail_msg("unexpected failure kind"); false }
+    }
+    assert empty
+    let no_prefix = try {
+        skylight_cli.upload.parse_creds("{\"data\":{\"credentials\":{\"access_key_id\":\"ak\",\"secret_access_key\":\"sk\",\"session_token\":\"st\"},\"bucket\":\"b\",\"region\":\"us-east-1\",\"key_prefix\":null}}")?
+        false
+    } catch {
+        skylight_cli.api.ApiError.Api { .. } => true
+        skylight_cli.api.ApiError.Network { detail: d } => { std.test.fail_msg("unexpected network failure: ${d}"); false }
+        _ => { std.test.fail_msg("unexpected failure kind"); false }
+    }
+    assert no_prefix
+}
+
+test "notify body shape" {
+    let body = skylight_cli.upload.notify_body("bucket", "uploads/1/x.jpg", "\"abc123\"", ["5377413"], "jpg", "hi")
+    assert body.contains("\"file_upload\": {\"bucket\": \"bucket\", \"etag\": \"\\\"abc123\\\"\", \"key\": \"uploads/1/x.jpg\"}")
+    assert body.contains("\"frame_ids\": [\"5377413\"]")
+    assert body.contains("\"ext\": \"jpg\"")
+}

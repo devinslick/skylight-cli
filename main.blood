@@ -170,6 +170,13 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "download" => "usage: skylight-cli photos download <message-id> [--thumbnail] [--out PATH]\n"
             "ids" => "usage: skylight-cli photos ids\n"
             "caption" => "usage: skylight-cli photos caption <photo-ref> <text>\n"
+            "upload" => "usage: skylight-cli photos upload <file> [--caption TEXT]\n"
+            "comments" => "usage: skylight-cli photos comments <photo-ref>\n"
+            "comment" => "usage: skylight-cli photos comment <photo-ref> <text>\n"
+            "comment-delete" => "usage: skylight-cli photos comment-delete <photo-ref> <comment-id>\n"
+            "likes" => "usage: skylight-cli photos likes <photo-ref>\n"
+            "like" => "usage: skylight-cli photos like <photo-ref>\n"
+            "unlike" => "usage: skylight-cli photos unlike <photo-ref>\n"
             _ => "",
         }
     } else if noun == "avatars" {
@@ -293,6 +300,13 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("photos", "download"))
     out.push_str(verb_synopsis("photos", "ids"))
     out.push_str(verb_synopsis("photos", "caption"))
+    out.push_str(verb_synopsis("photos", "upload"))
+    out.push_str(verb_synopsis("photos", "comments"))
+    out.push_str(verb_synopsis("photos", "comment"))
+    out.push_str(verb_synopsis("photos", "comment-delete"))
+    out.push_str(verb_synopsis("photos", "likes"))
+    out.push_str(verb_synopsis("photos", "like"))
+    out.push_str(verb_synopsis("photos", "unlike"))
     out.push_str(verb_synopsis("avatars", ""))
     out.push_str(verb_synopsis("avatars", "download"))
     out.push_str(verb_synopsis("colors", ""))
@@ -362,7 +376,7 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["show", "set", "sleep", "alarms", "alarm", "config"]
     }
     if noun == "photos" {
-        return ["show", "download", "delete", "ids", "caption"]
+        return ["show", "download", "delete", "ids", "caption", "upload", "comments", "comment", "comment-delete", "likes", "like", "unlike"]
     }
     if noun == "messages" {
         return ["list", "send", "edit", "show", "delete"]
@@ -2218,6 +2232,166 @@ fn op_category_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move ci
         skylight_cli.api.ApiError.Auth { .. } => {
             let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
             skylight_cli.calendar.delete_category(fresh.access_token, fid, cid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn str_after_last(move s: str, move sep: str) -> str {
+    let bytes: [u8] = s
+    let sep_byte = 47u8
+    let last: i64 = -1i64
+    let n = bytes.len()
+    for i in 0..n {
+        if bytes[i] == sep_byte {
+            last = i.to_i64()
+        }
+    }
+    if last < 0i64 { return s }
+    let out = std.bytes.Bytes.new()
+    for i in (last + 1i64).to_u64()..n {
+        out.push_byte(bytes[i])
+    }
+    out.into_str_lossy()
+}
+
+fn str_after_last_ext(move base: str) -> str {
+    let bytes: [u8] = base
+    let dot: i64 = -1i64
+    let n = bytes.len()
+    for i in 0..n {
+        if bytes[i] == 46u8 {
+            dot = i.to_i64()
+        }
+    }
+    if dot < 0i64 { return "jpg" }
+    let out = std.bytes.Bytes.new()
+    for i in (dot + 1i64).to_u64()..n {
+        out.push_byte(bytes[i])
+    }
+    (if out.len() == 0u64 { "jpg" } else { out.into_str_lossy() })
+}
+
+fn op_photo_comments_get(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.list_comments(st.access_token.clone(), fid.clone(), pid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.list_comments(fresh.access_token, fid, pid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_photo_likes_get(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.list_likes(st.access_token.clone(), fid.clone(), pid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.list_likes(fresh.access_token, fid, pid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_photo_comment_add(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str, move text: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.add_comment(st.access_token.clone(), fid.clone(), pid.clone(), text.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.add_comment(fresh.access_token, fid, pid, text)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_photo_comment_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str, move cid: str) -> bool needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.delete_comment(st.access_token.clone(), fid.clone(), pid.clone(), cid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.delete_comment(fresh.access_token, fid, pid, cid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_photo_like(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.like_photo(st.access_token.clone(), fid.clone(), pid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.like_photo(fresh.access_token, fid, pid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_photo_unlike(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str) -> bool needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.devices.unlike_photo(st.access_token.clone(), fid.clone(), pid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.devices.unlike_photo(fresh.access_token, fid, pid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_photo_upload(st: skylight_cli.tokens.TokenStore, move fid: str, move path: str, move caption: str) -> Vec<str> needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client, std.sys.Clock } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, http.InvalidHeader, std.sys.IoError, std.NotFound } {
+    let bytes_b = std.sys.Fs.read_regular_bounded(path, 52428800u64)?
+    let raw: [u8] = bytes_b
+    let data: Vec<u8> = []
+    for i in 0..raw.len() {
+        data.push(raw[i])
+    }
+    // the basename + extension
+    let name = path
+    let base = str_after_last(name, "/")
+    let ext = str_after_last_ext(base.clone())
+    // step 1 (refresh-aware)
+    let path_store = skylight_cli.tokens.default_path()
+    let creds = try {
+        skylight_cli.upload.fetch_upload_credentials(st.access_token.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path_store)?
+            skylight_cli.upload.fetch_upload_credentials(fresh.access_token)?
+        }
+        _ => ?,
+    }
+    // step 2
+    let key = "${creds.key_prefix}${base}"
+    let bucket = creds.bucket.clone()
+    let etag = skylight_cli.upload.put_object(creds, key.clone(), data)?
+    // step 3 (refresh-aware)
+    let .Some(st2) = stored_tokens() else { return [] }
+    let token = st2.access_token
+    let r = try {
+        skylight_cli.upload.notify_upload(token, bucket.clone(), key.clone(), etag.clone(), [fid.clone()], ext.clone(), caption.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), skylight_cli.tokens.default_path())?
+            skylight_cli.upload.notify_upload(fresh.access_token, bucket.clone(), key.clone(), etag.clone(), [fid.clone()], ext.clone(), caption.clone())?
         }
         _ => ?,
     }
@@ -4337,7 +4511,7 @@ fn op_photo_caption(st: skylight_cli.tokens.TokenStore, move fid: str, move pid:
     r
 }
 
-fn photos_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+fn photos_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client, std.sys.Clock } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, http.InvalidHeader, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
     if verb == "ids" {
         let .Some(st) = stored_tokens() else { return 1 }
@@ -4388,6 +4562,87 @@ fn photos_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.
         render_doc(doc)?
         return 0
     }
+    if verb == "comments" || verb == "likes" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("photos", verb.clone()))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let pid = (if frag.len() > 0 { frag.clone() } else { frag })
+        if verb == "comments" {
+            let doc = op_photo_comments_get(st, fid, pid)?
+            render_doc(doc)?
+            return 0
+        }
+        let doc = op_photo_likes_get(st, fid, pid)?
+        render_doc(doc)?
+        return 0
+    }
+    if verb == "comment" {
+        let frag = arg_at(args, 2)
+        let text = arg_at(args, 3)
+        if frag.len() == 0 || text.len() == 0 {
+            say(verb_synopsis("photos", "comment"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        op_photo_comment_add(st, fid.clone(), frag.clone(), text.clone())?
+        say("comment added to photo ${frag}")?
+        return 0
+    }
+    if verb == "comment-delete" {
+        let frag = arg_at(args, 2)
+        let cid = arg_at(args, 3)
+        if frag.len() == 0 || cid.len() == 0 {
+            say(verb_synopsis("photos", "comment-delete"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        op_photo_comment_delete(st, fid, frag.clone(), cid.clone())?
+        say("comment ${cid} deleted from photo ${frag}")?
+        return 0
+    }
+    if verb == "like" || verb == "unlike" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("photos", verb.clone()))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        if verb == "like" {
+            op_photo_like(st, fid, frag.clone())?
+            say("photo ${frag} liked")?
+            return 0
+        }
+        op_photo_unlike(st, fid, frag.clone())?
+        say("photo ${frag} unliked")?
+        return 0
+    }
+
+    if verb == "upload" {
+        let file = arg_at(args, 2)
+        if file.len() == 0 {
+            say(verb_synopsis("photos", "upload"))?
+            return 1
+        }
+        let caption = (optional_str(args, "--caption") ?? "")
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let ids = op_photo_upload(st, fid, file.clone(), caption.clone())?
+        if ids.len() == 0u64 {
+            say("the upload registered but returned no photo ids")?
+            return 1
+        }
+        let pid = (ids.get_cloned(0) ?? "")
+        say("photo ${pid} uploaded${(if caption.len() > 0 { " with caption" } else { "" })}")?
+        return 0
+    }
+
     if verb == "show" {
         let mid = arg_at(args, 2)
         if mid.len() == 0 {
