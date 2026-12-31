@@ -142,6 +142,7 @@ or an empty prefix refuses rather than steering the signed PUT.
 ## Albums
 
 ```shell
+skylight-cli calendar invited                     # recently-invited emails
 skylight-cli albums create "Beach 2026"
 skylight-cli albums rename <album-ref> "Beach 2026, edited"
 skylight-cli albums add <album-ref> --photo <photo-id>...   # album_ids plural on the wire

@@ -623,3 +623,30 @@ pub fn add_recipe_to_grocery_list(move token: str, move frame_id: str, move reci
         what: what
     })?
 }
+
+/// Update a meal category — flat PATCH {label, color, position}
+/// (verified-live via a no-op probe).
+pub fn update_meal_category(move token: str, move frame_id: str, move category_id: str, move label: str, move color: str, move position: Option<i64>) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    guard_id(category_id.clone(), "the category id")?
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"label\": ")
+    out.push_str(quoted(label))
+    out.push_str(", \"color\": ")
+    out.push_str(quoted(color))
+    if position is .Some(p) {
+        out.push_str(", \"position\": ${p}")
+    }
+    out.push_str("}")
+    let payload = try {
+        out.into_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/meals/categories/${category_id}"
+        token: token
+        body: payload
+        what: "PATCH meal category"
+    })?
+}

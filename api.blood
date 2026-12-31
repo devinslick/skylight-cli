@@ -77,11 +77,13 @@ fn execute(move req: http.ClientRequest, what: str) -> http.ClientResponse needs
     } else {
         with_ver
     }
+
     let resp = try {
         http.Client.execute(gated)?
     } catch {
         e => fail ApiError.Network { detail: "${what} failed: ${std.text.show(e)}" },
     }
+
     if resp.status == 401u16 {
         fail ApiError.Auth { detail: "the access token was rejected (401) — refresh the tokens" }
     }

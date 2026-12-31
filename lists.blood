@@ -389,3 +389,70 @@ pub fn delete_list_item(move token: str, move frame_id: str, move list_id: str, 
     api_delete("/api/frames/${fid}/lists/${lid}/list_items/${iid}", token, what)?
     true
 }
+
+/// Move a list item before or after a neighbour (verified-live).
+pub fn move_list_item(move token: str, move frame_id: str, move list_id: str, move item_id: str, move before: bool, move neighbour_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.calendar.guard_id(list_id.clone(), "the list id")?
+    skylight_cli.calendar.guard_id(item_id.clone(), "the item id")?
+    skylight_cli.calendar.guard_id(neighbour_id.clone(), "the neighbour item id")?
+    let side = (if before { "before" } else { "after" })
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"position\": {\"")
+    out.push_str(side)
+    out.push_str("\": ")
+    out.push_str(quoted(neighbour_id))
+    out.push_str("}}")
+    let payload = try {
+        out.into_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.post_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/lists/${list_id}/list_items/${item_id}/move"
+        token: token
+        body: payload
+        what: "POST move"
+    })?
+}
+
+/// Bulk-set one section over several items — the body is {item_ids, section}
+/// (PLURAL item_ids; verified-live).
+pub fn bulk_update_section(move token: str, move frame_id: str, move list_id: str, move item_ids: Vec<str>, move section: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.calendar.guard_id(list_id.clone(), "the list id")?
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"item_ids\": [")
+    for i in 0..item_ids.len() {
+        let id = (item_ids.get_cloned(i) ?? "")
+        if i > 0u64 {
+            out.push_str(", ")
+        }
+        out.push_str(quoted(id))
+    }
+    out.push_str("], \"section\": ")
+    out.push_str(quoted(section))
+    out.push_str("}")
+    let payload = try {
+        out.into_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+    skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/lists/${list_id}/list_items/bulk_update_section"
+        token: token
+        body: payload
+        what: "PUT bulk_update_section"
+    })?
+}
+
+/// One linked task group — the route REQUIRES the after/before window
+/// (a bare id answers 422).
+pub fn get_linked_task_group(move token: str, move frame_id: str, move group_id: str, move after: str, move before: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.calendar.guard_id(group_id.clone(), "the group id")?
+    let params: Vec<skylight_cli.api.Pair> = []
+    params.push(skylight_cli.api.Pair { name: "after", value: after })
+    params.push(skylight_cli.api.Pair { name: "before", value: before })
+    skylight_cli.api.get_json("/api/frames/${frame_id}/linked_task_groups/${group_id}", params, token, "GET linked_task_group")?
+}

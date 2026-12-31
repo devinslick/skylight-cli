@@ -712,3 +712,9 @@ pub fn get_categories(
     let text = skylight_cli.api.get_json(path, params, token, what)?
     parse_categories(text, "categories")?
 }
+
+/// The recently-invited emails (verified-live).
+pub fn list_recent_invited_emails(move token: str, move frame_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.get_json("/api/frames/${frame_id}/calendar_events/recent_invited_emails", [], token, "GET recent_invited_emails")?
+}

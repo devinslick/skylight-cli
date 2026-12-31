@@ -42,9 +42,9 @@ Nouns own domains; verbs are consistent across nouns:
 
 | Noun | Bare noun lists | Verbs |
 |---|---|---|
-| `calendar` | noun help | `events` `add` `edit` `delete` `members` `sources` `countdowns` `search` `accounts` |
+| `calendar` | noun help | `events` `add` `edit` `delete` `members` `sources` `countdowns` `search` `accounts` `member-add/edit/delete/show` |
 | `lists` | the lists | `items` `add` `edit` `delete` `add-item` `edit-item` `delete-item` |
-| `chores` | noun help | `list` `add` `edit` `done` `undone` `delete` |
+| `chores` | noun help | `list` `add` `edit` `done` `undone` `delete` `search` `all` `move` |
 | `points` | balances | — |
 | `stars` | noun help | `give` `take` |
 | `rewards` | the shop | `add` `edit` `delete` `redeem` `unredeem` `show` |
@@ -52,8 +52,11 @@ Nouns own domains; verbs are consistent across nouns:
 | `meals` | noun help | `categories` `sit` (`--recipe` required) `unsit <sitting-id> <date> --yes` `sit-edit` (the page read takes `--from/--to`) |
 | `recipes` | the box | `show` `add` `edit` `delete` `to-list` |
 | `messages` | the list's `--from/--to` synopsis | `list` `send` `edit` `show` `delete` `deliveries` — text to the frame screens (Skylight's "Messages"/nudges): `send <text> --to <member> [--at TS] [--every daily|RRULE] [--voice on|off] [--devices refs] [--from-label S]`; `deliveries` reads the render ledger |
-| `devices` | the frames | `show` `set` `sleep` `alarms` `alarm` |
-| `albums` `photos` `avatars` `colors` | raw documents | `photos show/ids/caption/delete/download` · `avatars download` |
+| `devices` | the frames | `show` `set` `sleep` `alarms` `alarm` `config` |
+| `albums` `photos` `avatars` `colors` | raw documents | `photos show/ids/caption/delete/download/upload/comments/comment/comment-delete/likes/like/unlike` · `albums create/rename/delete/add/remove` · `avatars download` |
+| `notifications` | noun help | `events` `tasks` `messages` (each shows; `set --json` writes) |
+| `household` | the config | `set --json` |
+| `account` | the user doc | `reminders` (`--interval-weeks N`) |
 
 Help is progressive: bare run prints the nouns; `<noun>` prints that
 domain's verbs; `<noun> <verb>` (or missing args) prints that verb's
@@ -135,6 +138,27 @@ proved the Messages delivery gate that way.
   WIP states to trigger runner builds. Keep GitHub Actions on
   Node-24-targeting majors (checkout@v7, cache@v6, upload-artifact@v7,
   download-artifact@v8 — bump when the runner warns again).
+- **Release policy: no tag or release until the feature work is COMPLETE.**
+  Releases are milestones, not checkpoints — cutting a tag mid-stream was
+  rejected and rolled back. The next release carries REAL release notes
+  (per-feature, never the placeholder disclaimer) and the plain `vX.Y.Z`
+  tag name. Deleting a premature release + tag (`gh release delete vX --yes`
+  + `git push origin :refs/tags/vX` + `git tag -d`) restores the state; the
+  commits stay and fold into the eventual release. The release-cadence rule
+  lives in the repo's `docs/coverage-plan.md` — keep it in sync there too.
+- The photo upload is a three-step pipeline (credentials → SigV4-signed
+  PUT → notify): credentials are validated STRICTLY before signing (a
+  bracketed bucket or empty prefix refuses — a tampered response must not
+  steer the signed PUT), the bucket policy requires signing
+  `amz-sdk-invocation-id`, `amz-sdk-request`, `if-none-match (*)` and
+  `x-amz-user-agent` alongside the standard SigV4 headers, and a photo is
+  addressable (show/delete) only once processing finishes.
+- Settings bodies (`notifications`, `household`, `devices config`) are
+  server-evolving objects: the set verbs pass the caller's JSON through
+  verbatim — read first, resend the same shape with changes. The message
+  settings carry `nudge_reaction` as a NESTED object (a flat scalar
+  answers 422). No-op probes (PUT the exact current values back) settle
+  these routes without touching what the family sees.
 - The binary passes Skylight's WAF; ad-hoc scripts with generic user
   agents may get 403 on some routes — prefer driving the binary.
 

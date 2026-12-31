@@ -20,6 +20,7 @@ skylight-cli calendar search <text>
 skylight-cli calendar members       # family members (ids = assignment targets)
 skylight-cli calendar sources       # connected source calendars (gmail, ...)
 skylight-cli calendar accounts      # connected calendar accounts (email + provider)
+skylight-cli calendar invited       # the frame's recently-invited emails
 skylight-cli calendar member-show <member-ref>   # one member's full profile
 skylight-cli notifications events|tasks|messages # the family's notification settings
 skylight-cli household                           # the household config (disney toggles)

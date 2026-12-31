@@ -64,6 +64,7 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "countdowns" => "usage: skylight-cli calendar countdowns [--tz TZ]\n"
             "search" => "usage: skylight-cli calendar search <text>\n"
             "accounts" => "usage: skylight-cli calendar accounts\n"
+            "invited" => "usage: skylight-cli calendar invited\n"
             _ => "",
         }
     } else if noun == "lists" {
@@ -75,6 +76,8 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "add-item" => "usage: skylight-cli lists add-item <list-ref> --label L\n"
             "edit-item" => "usage: skylight-cli lists edit-item <list-ref> <item-ref> [--label L] [--done true|false]\n"
             "delete-item" => "usage: skylight-cli lists delete-item <list-ref> <item-ref>\n"
+
+            "group" => "usage: skylight-cli lists group <group-id> --from D --to D\n"
             _ => "",
         }
     } else if noun == "chores" {
@@ -122,6 +125,7 @@ fn verb_synopsis(noun: str, verb: str) -> str {
             "sit" => "usage: skylight-cli meals sit <date> <category-ref> --recipe <ref>\n"
             "unsit" => "usage: skylight-cli meals unsit <sitting-id> <date> --yes [--frame ref]\n"
             "sit-edit" => "usage: skylight-cli meals sit-edit <date> <category-ref> [--recipe ref] [--to DATE] --yes\n"
+            "category-edit" => "usage: skylight-cli meals category-edit <category-ref> [--label L] [--color C]\n"
             _ => "",
         }
     } else if noun == "recipes" {
@@ -223,6 +227,7 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("calendar", "countdowns"))
     out.push_str(verb_synopsis("calendar", "search"))
     out.push_str(verb_synopsis("calendar", "accounts"))
+    out.push_str(verb_synopsis("calendar", "invited"))
     out.push_str(verb_synopsis("calendar", "member-add"))
     out.push_str(verb_synopsis("calendar", "member-edit"))
     out.push_str(verb_synopsis("calendar", "member-delete"))
@@ -236,6 +241,7 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("lists", "add-item"))
     out.push_str(verb_synopsis("lists", "edit-item"))
     out.push_str(verb_synopsis("lists", "delete-item"))
+    out.push_str(verb_synopsis("lists", "group"))
     out.push_str("\nchores — the chores feed (ids stay raw: occurrences carry composite ids):\n")
     out.push_str(verb_synopsis("chores", "list"))
     out.push_str(verb_synopsis("chores", "add"))
@@ -269,6 +275,7 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("meals", "sit"))
     out.push_str(verb_synopsis("meals", "unsit"))
     out.push_str(verb_synopsis("meals", "sit-edit"))
+    out.push_str(verb_synopsis("meals", "category-edit"))
     out.push_str("  recipes                                      the recipes (id summary)\n")
     out.push_str(verb_synopsis("recipes", "show"))
     out.push_str(verb_synopsis("recipes", "add"))
@@ -349,10 +356,10 @@ fn is_noun(word: str) -> bool {
 /// The verbs a noun answers; also the suggestion pool for that noun.
 fn noun_verb_words(noun: str) -> Vec<str> {
     if noun == "calendar" {
-        return ["events", "add", "edit", "delete", "members", "sources", "countdowns", "search", "accounts"]
+        return ["events", "add", "edit", "delete", "members", "sources", "countdowns", "search", "accounts", "invited"]
     }
     if noun == "lists" {
-        return ["items", "add", "edit", "delete", "add-item", "edit-item", "delete-item"]
+        return ["items", "add", "edit", "delete", "add-item", "edit-item", "delete-item", "group"]
     }
     if noun == "chores" {
         return ["list", "add", "edit", "done", "undone", "delete", "search", "all", "move"]
@@ -367,7 +374,7 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["add", "edit", "delete"]
     }
     if noun == "meals" {
-        return ["categories", "sit", "unsit", "sit-edit"]
+        return ["categories", "sit", "unsit", "sit-edit", "category-edit"]
     }
     if noun == "recipes" {
         return ["show", "add", "edit", "delete", "to-list"]
@@ -2273,6 +2280,71 @@ fn str_after_last_ext(move base: str) -> str {
     (if out.len() == 0u64 { "jpg" } else { out.into_str_lossy() })
 }
 
+fn op_calendar_invited(st: skylight_cli.tokens.TokenStore, move fid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.calendar.list_recent_invited_emails(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.calendar.list_recent_invited_emails(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_meal_category_edit(st: skylight_cli.tokens.TokenStore, move fid: str, move cid: str, move label: str, move color: str, move position: Option<i64>) -> bool needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.meals.update_meal_category(st.access_token.clone(), fid.clone(), cid.clone(), label.clone(), color.clone(), position)?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.meals.update_meal_category(fresh.access_token, fid, cid, label, color, position)?
+        }
+        _ => ?,
+    }
+    r.len() > 0u64
+}
+
+fn op_list_group_get(st: skylight_cli.tokens.TokenStore, move fid: str, move gid: str, move after: str, move before: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        skylight_cli.lists.get_linked_task_group(st.access_token.clone(), fid.clone(), gid.clone(), after.clone(), before.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.lists.get_linked_task_group(fresh.access_token, fid, gid, after, before)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_list_refs(st: skylight_cli.tokens.TokenStore, move fid: str) -> Vec<RefRow> needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.lists.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let rows = try {
+        skylight_cli.lists.get_lists(fid.clone(), st.access_token.clone())?
+    } catch {
+        skylight_cli.lists.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            skylight_cli.lists.get_lists(fid.clone(), fresh.access_token)?
+        }
+        _ => ?,
+    }
+    let out: Vec<RefRow> = []
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.lists.ListRow { id: "", label: "", kind: "", color: "" })
+        out.push(RefRow { id: r.id, label: r.label })
+    }
+    out
+}
+
+fn op_list_items_get(st: skylight_cli.tokens.TokenStore, move fid: str, move lid: str) -> Vec<RefRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    []
+}
+
 fn op_photo_comments_get(st: skylight_cli.tokens.TokenStore, move fid: str, move pid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let path = skylight_cli.tokens.default_path()
     let r = try {
@@ -2656,10 +2728,18 @@ fn calendar_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
             say("no connected calendar accounts")?
             return 0
         }
+
         for i in 0..rows.len() {
             let r = (rows.get_cloned(i) ?? skylight_cli.calendar.CalendarAccountRow { id: "", email: "", provider: "", active_calendars: 0i64 })
             say("${r.id}  ${r.email}  [${r.provider}]  (${r.active_calendars} calendars)")?
         }
+        return 0
+    }
+    if verb == "invited" {
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let doc = op_calendar_invited(st, fid)?
+        render_doc(doc)?
         return 0
     }
     if verb == "member-add" {
@@ -2821,7 +2901,7 @@ fn calendar_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sy
     unknown_verb("calendar", verb)?
 }
 
-fn lists_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.lists.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+fn lists_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client, std.sys.Clock } fails { skylight_cli.frames.ApiError, skylight_cli.lists.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let verb = arg_at(args, 1)
     if verb.len() == 0 || verb.starts_with("-") {
         let .Some(st) = stored_tokens() else { return 1 }
@@ -2996,6 +3076,20 @@ fn lists_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.F
         say("item ${iid} deleted")?
         return 0
     }
+    if verb == "group" {
+        let gid = arg_at(args, 2)
+        let (from, to) = event_window(args)
+        if gid.len() == 0 {
+            say(verb_synopsis("lists", "group"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let doc = op_list_group_get(st, fid, gid.clone(), from.clone(), to.clone())?
+        render_doc(doc)?
+        return 0
+    }
+
     unknown_verb("lists", verb)?
 }
 
@@ -3645,6 +3739,33 @@ fn meals_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.F
         render_meal_sitting(row)?
         return 0
     }
+    if verb == "category-edit" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("meals", "category-edit"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let label = (optional_str(args, "--label") ?? "")
+        let color = (optional_str(args, "--color") ?? "")
+        let position = optional_str(args, "--position")
+        let pos_num: Option<i64> = match position {
+            .Some(p) => {
+                let parsed = try {
+                    std.num.parse_i64(p)?
+                } catch {
+                    std.Overflow { .. } | std.Malformed { .. } => -1i64,
+                }
+                (if parsed < 0i64 { .None } else { .Some(parsed) })
+            }
+            .None => .None,
+        }
+        op_meal_category_edit(st, fid.clone(), frag.clone(), label.clone(), color.clone(), pos_num)?
+        say("meal category ${frag} updated")?
+        return 0
+    }
+
     if verb.len() > 0 && !verb.starts_with("-") {
         return unknown_verb("meals", verb)?
     }
