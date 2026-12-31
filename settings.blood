@@ -1,0 +1,107 @@
+// settings.blood — wave 3: notification, household, device, account and
+// reminder settings. Every read returns the raw document (the shapes are
+// attribute objects with server-evolving fields); every write takes the
+// caller's JSON body verbatim (the CLI cannot know ahead of server changes
+// which fields exist — a typed surface here would lie).
+
+pub fn get_event_settings(move token: str, move frame_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.get_json("/api/frames/${frame_id}/event_notification_settings", [], token, "GET event_notification_settings")?
+}
+
+pub fn update_event_settings(move token: str, move frame_id: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/event_notification_settings"
+        token: token
+        body: body
+        what: "PUT event_notification_settings"
+    })?
+}
+
+pub fn get_task_settings(move token: str, move frame_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.get_json("/api/frames/${frame_id}/task_notification_settings", [], token, "GET task_notification_settings")?
+}
+
+pub fn update_task_settings(move token: str, move frame_id: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/task_notification_settings"
+        token: token
+        body: body
+        what: "PATCH task_notification_settings"
+    })?
+}
+
+pub fn get_nudge_settings(move token: str, move frame_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.get_json("/api/frames/${frame_id}/nudge_notification_settings", [], token, "GET nudge_notification_settings")?
+}
+
+pub fn update_nudge_settings(move token: str, move frame_id: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/nudge_notification_settings"
+        token: token
+        body: body
+        what: "PATCH nudge_notification_settings"
+    })?
+}
+
+pub fn get_household_config(move token: str, move frame_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.get_json("/api/frames/${frame_id}/household_config", [], token, "GET household_config")?
+}
+
+pub fn update_household_config(move token: str, move frame_id: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/household_config"
+        token: token
+        body: body
+        what: "PATCH household_config"
+    })?
+}
+
+pub fn get_device_config(move token: str, move frame_id: str, move device_id: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.calendar.guard_id(device_id.clone(), "the device id")?
+    skylight_cli.api.get_json("/api/frames/${frame_id}/devices/${device_id}/device_config", [], token, "GET device_config")?
+}
+
+pub fn update_device_config(move token: str, move frame_id: str, move device_id: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.calendar.guard_id(frame_id.clone(), "the frame id")?
+    skylight_cli.calendar.guard_id(device_id.clone(), "the device id")?
+    skylight_cli.api.patch_json(skylight_cli.api.JsonWrite {
+        path: "/api/frames/${frame_id}/devices/${device_id}/device_config"
+        token: token
+        body: body
+        what: "PATCH device_config"
+    })?
+}
+
+pub fn get_user(move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.get_json("/api/user", [], token, "GET user")?
+}
+
+pub fn get_reminder_profile(move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.get_json("/api/reminder_profile", [], token, "GET reminder_profile")?
+}
+
+pub fn update_reminder_profile(move token: str, move body: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.put_json(skylight_cli.api.JsonWrite {
+        path: "/api/reminder_profile"
+        token: token
+        body: body
+        what: "PUT reminder_profile"
+    })?
+}
+
+pub fn list_calendar_frames(move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.get_json("/api/frames/calendar", [], token, "GET frames/calendar")?
+}
+
+pub fn list_photo_frames(move token: str) -> str needs { http.Client } fails { skylight_cli.api.ApiError } {
+    skylight_cli.api.get_json("/api/frames/photo", [], token, "GET frames/photo")?
+}

@@ -103,6 +103,21 @@ or a raw RRULE; `--devices` narrows which screens show it (default: all);
 appears on the real screen — for tests prefer `--at` in the future plus a
 prompt delete.
 
+## Settings (arbitrary-object bodies, passed through --json verbatim)
+
+```shell
+skylight-cli notifications events set --json '{"early":false,"on_time":false,"early_minutes_before":null,"sound_on":null}'
+skylight-cli notifications tasks set --json '{...}'     # task_completed/task_due objects
+skylight-cli notifications messages set --json '{"nudge_reaction":{"enabled":true}}'  # NESTED object
+skylight-cli household set --json '{"disney_profile_pictures":true,"disney_screensaver":false}'
+skylight-cli devices config <device-ref> --json '{...}' # the tab toggles
+skylight-cli account reminders --interval-weeks 12      # the reminder cadence
+```
+
+The settings bodies are server-evolving objects: read first, then send the
+same shape back with your changes. The nudge (message) settings carry
+nudge_reaction as a NESTED object — a flat scalar answers 422.
+
 ## Albums
 
 ```shell

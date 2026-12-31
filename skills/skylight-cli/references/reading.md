@@ -21,6 +21,11 @@ skylight-cli calendar members       # family members (ids = assignment targets)
 skylight-cli calendar sources       # connected source calendars (gmail, ...)
 skylight-cli calendar accounts      # connected calendar accounts (email + provider)
 skylight-cli calendar member-show <member-ref>   # one member's full profile
+skylight-cli notifications events|tasks|messages # the family's notification settings
+skylight-cli household                           # the household config (disney toggles)
+skylight-cli devices config <device-ref>         # the per-device tab toggles
+skylight-cli account                             # the signed-in user (subscription/profile)
+skylight-cli account reminders                   # the reminder cadence profile
 ```
 
 - Times render UTC by default; `--tz` re-renders.

@@ -37,7 +37,19 @@ fn noun_screen(noun: str) -> str {
 /// Level 3: the exact synopsis for one verb — what a malformed invocation
 /// gets, and nothing more.
 fn verb_synopsis(noun: str, verb: str) -> str {
-    if noun == "calendar" {
+    if noun == "notifications" {
+        match verb {
+            "events" => "usage: skylight-cli notifications events [--raw] | set --json '{...}'\n"
+            "tasks" => "usage: skylight-cli notifications tasks [--raw] | set --json '{...}'\n"
+            "messages" => "usage: skylight-cli notifications messages [--raw] | set --json '{...}'\n"
+            _ => "",
+        }
+    } else if noun == "household" {
+        match verb {
+            "set" => "usage: skylight-cli household set --json '{...}'\n"
+            _ => "",
+        }
+    } else if noun == "calendar" {
         match verb {
             "events" => "usage: skylight-cli calendar events --from D --to D [--tz TZ]\n"
             "add" => "usage: skylight-cli calendar add \"Title\" --start TS --end TS [--all-day] [--desc S] [--loc S] [--member ref]... [--tz TZ]\n"
@@ -263,6 +275,11 @@ fn help_wall() -> str {
     out.push_str(verb_synopsis("devices", "sleep"))
     out.push_str(verb_synopsis("devices", "alarms"))
     out.push_str(verb_synopsis("devices", "alarm"))
+    out.push_str(verb_synopsis("devices", "config"))
+    out.push_str(verb_synopsis("notifications", "events"))
+    out.push_str(verb_synopsis("notifications", "tasks"))
+    out.push_str(verb_synopsis("notifications", "messages"))
+    out.push_str(verb_synopsis("household", "set"))
     out.push_str("\nalbums, photos, avatars, colors — raw JSON documents:\n")
     out.push_str(verb_synopsis("albums", ""))
     out.push_str(verb_synopsis("albums", "create"))
@@ -309,6 +326,8 @@ fn is_noun(word: str) -> bool {
         || word == "recipes"
         || word == "devices"
         || word == "albums"
+        || word == "notifications"
+        || word == "household"
         || word == "avatars"
         || word == "colors"
 }
@@ -340,13 +359,19 @@ fn noun_verb_words(noun: str) -> Vec<str> {
         return ["show", "add", "edit", "delete", "to-list"]
     }
     if noun == "devices" {
-        return ["show", "set", "sleep", "alarms", "alarm"]
+        return ["show", "set", "sleep", "alarms", "alarm", "config"]
     }
     if noun == "photos" {
         return ["show", "download", "delete", "ids", "caption"]
     }
     if noun == "messages" {
         return ["list", "send", "edit", "show", "delete"]
+    }
+    if noun == "notifications" {
+        return ["events", "tasks", "messages"]
+    }
+    if noun == "household" {
+        return ["set"]
     }
     if noun == "avatars" {
         return ["download"]
@@ -2199,6 +2224,156 @@ fn op_category_delete(st: skylight_cli.tokens.TokenStore, move fid: str, move ci
     r
 }
 
+fn op_device_refs(st: skylight_cli.tokens.TokenStore, move fid: str) -> Vec<RefRow> needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let rows = skylight_cli.devices.get_devices(fid, st.access_token.clone())?
+    let out: Vec<RefRow> = []
+    for i in 0..rows.len() {
+        let r = (rows.get_cloned(i) ?? skylight_cli.devices.DeviceRow { id: "", attrs: skylight_cli.devices.DeviceAttrs { role: .None, brightness: .None, slideshow_speed: .None, sleep_mode_on: .None, currently_sleeping: .None } })
+        out.push(RefRow { id: r.id, label: (r.attrs.role ?? "device") })
+    }
+    out
+}
+
+fn op_device_config_get(st: skylight_cli.tokens.TokenStore, move fid: str, move did: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        get_device_config(st.access_token.clone(), fid.clone(), did.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            get_device_config(fresh.access_token, fid, did)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_device_config_set(st: skylight_cli.tokens.TokenStore, move fid: str, move did: str, move body: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        update_device_config(st.access_token.clone(), fid.clone(), did.clone(), body.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            update_device_config(fresh.access_token, fid, did, body)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_event_get(st: skylight_cli.tokens.TokenStore, move fid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        get_event_settings(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            get_event_settings(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_event_set(st: skylight_cli.tokens.TokenStore, move fid: str, move body: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        update_event_settings(st.access_token.clone(), fid.clone(), body.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            update_event_settings(fresh.access_token, fid, body)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_task_get(st: skylight_cli.tokens.TokenStore, move fid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        get_task_settings(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            get_task_settings(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_task_set(st: skylight_cli.tokens.TokenStore, move fid: str, move body: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        update_task_settings(st.access_token.clone(), fid.clone(), body.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            update_task_settings(fresh.access_token, fid, body)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_nudge_get(st: skylight_cli.tokens.TokenStore, move fid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        get_nudge_settings(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            get_nudge_settings(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_nudge_set(st: skylight_cli.tokens.TokenStore, move fid: str, move body: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        update_nudge_settings(st.access_token.clone(), fid.clone(), body.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            update_nudge_settings(fresh.access_token, fid, body)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_household_get(st: skylight_cli.tokens.TokenStore, move fid: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        get_household_config(st.access_token.clone(), fid.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            get_household_config(fresh.access_token, fid)?
+        }
+        _ => ?,
+    }
+    r
+}
+
+fn op_household_set(st: skylight_cli.tokens.TokenStore, move fid: str, move body: str) -> str needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let path = skylight_cli.tokens.default_path()
+    let r = try {
+        update_household_config(st.access_token.clone(), fid.clone(), body.clone())?
+    } catch {
+        skylight_cli.api.ApiError.Auth { .. } => {
+            let fresh = refreshed_tokens(st.refresh_token.clone(), st.device_fingerprint.clone(), path)?
+            update_household_config(fresh.access_token, fid, body)?
+        }
+        _ => ?,
+    }
+    r
+}
+
 fn op_calendar_countdowns(st: skylight_cli.tokens.TokenStore, move fid: str, move tz: str) -> Vec<skylight_cli.calendar.EventRow> needs { std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
     let path = skylight_cli.tokens.default_path()
     let r = try {
@@ -3437,6 +3612,29 @@ fn devices_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
         render_devices(rows)?
         return 0
     }
+    if verb == "config" {
+        let frag = arg_at(args, 2)
+        if frag.len() == 0 {
+            say(verb_synopsis("devices", "config"))?
+            return 1
+        }
+        let .Some(st) = stored_tokens() else { return 1 }
+        let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+        let did = match resolve_ref_or_fail(op_device_refs(st, fid.clone()), frag, "device")? {
+            .Some(v) => v
+            .None => return 1,
+        }
+        let body = (optional_str(args, "--json") ?? "")
+        if body.len() > 0 {
+            let echo = op_device_config_set(st, fid.clone(), did.clone(), body.clone())?
+            render_doc(echo)?
+            return 0
+        }
+        let doc = op_device_config_get(st, fid, did.clone())?
+        render_doc(doc)?
+        return 0
+    }
+
     if verb == "show" {
         let frag = optional_str(args, "--device") ?? (arg_at(args, 2))
         let .Some(st) = stored_tokens() else { return 1 }
@@ -3725,6 +3923,65 @@ fn op_album_remove(st: skylight_cli.tokens.TokenStore, move fid: str, move aid: 
         _ => ?,
     }
     r
+}
+
+fn notifications_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let verb = arg_at(args, 1)
+    if verb != "events" && verb != "tasks" && verb != "messages" {
+        say(verb_synopsis("notifications", verb.clone()))?
+        return 1
+    }
+    let .Some(st) = stored_tokens() else { return 1 }
+    let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+    if arg_at(args, 2) == "set" || has_flag(args, "--json") {
+        let body = (optional_str(args, "--json") ?? "")
+        if body.len() == 0 {
+            say(verb_synopsis("notifications", verb.clone()))?
+            return 1
+        }
+        if verb == "events" {
+            let echo = op_event_set(st, fid.clone(), body.clone())?
+            render_doc(echo)?
+        } else if verb == "tasks" {
+            let echo = op_task_set(st, fid.clone(), body.clone())?
+            render_doc(echo)?
+        } else {
+            let echo = op_nudge_set(st, fid.clone(), body.clone())?
+            render_doc(echo)?
+        }
+        return 0
+    }
+    if verb == "events" {
+        let doc = op_event_get(st, fid)?
+        render_doc(doc)?
+        return 0
+    }
+    if verb == "tasks" {
+        let doc = op_task_get(st, fid)?
+        render_doc(doc)?
+        return 0
+    }
+    let doc = op_nudge_get(st, fid)?
+    render_doc(doc)?
+    return 0
+}
+
+fn household_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
+    let .Some(st) = stored_tokens() else { return 1 }
+    let fid = resolve_frame_id(st, optional_str(args, "--frame"))?
+    if arg_at(args, 1) == "set" {
+        let body = (optional_str(args, "--json") ?? "")
+        if body.len() == 0 {
+            say(verb_synopsis("household", "set"))?
+            return 1
+        }
+        let echo = op_household_set(st, fid.clone(), body.clone())?
+        render_doc(echo)?
+        return 0
+    }
+    let doc = op_household_get(st, fid)?
+    render_doc(doc)?
+    return 0
 }
 
 fn albums_cmd(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, http.Client } fails { skylight_cli.frames.ApiError, skylight_cli.api.ApiError, skylight_cli.signin.SignInError, std.sys.IoError, std.NotFound } {
@@ -4523,6 +4780,30 @@ fn run_noun(move noun: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys
             std.NotFound { .. } => { return fail_line(noun, "something expected was not found", false)? }
             _ => { return fail_line(noun, "the request was refused", false)? }
         }
+    } else if noun == "notifications" {
+        try {
+            notifications_cmd(args)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line(noun, d, true)? }
+            skylight_cli.api.ApiError.Api { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.api.ApiError.Network { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.signin.SignInError.Auth { detail: d } => { return fail_line(noun, d, true)? }
+            skylight_cli.signin.SignInError.Network { detail: d } => { return fail_line(noun, d, false)? }
+            std.NotFound { .. } => { return fail_line(noun, "something expected was not found", false)? }
+            _ => { return fail_line(noun, "the request was refused", false)? }
+        }
+    } else if noun == "household" {
+        try {
+            household_cmd(args)?
+        } catch {
+            skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line(noun, d, true)? }
+            skylight_cli.api.ApiError.Api { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.api.ApiError.Network { detail: d } => { return fail_line(noun, d, false)? }
+            skylight_cli.signin.SignInError.Auth { detail: d } => { return fail_line(noun, d, true)? }
+            skylight_cli.signin.SignInError.Network { detail: d } => { return fail_line(noun, d, false)? }
+            std.NotFound { .. } => { return fail_line(noun, "something expected was not found", false)? }
+            _ => { return fail_line(noun, "the request was refused", false)? }
+        }
     } else if noun == "messages" {
         try {
             messages_cmd(args)?
@@ -4682,6 +4963,51 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
             std.sys.Stdio.write_out("not logged in — run `skylight-cli login` (tokens would be stored at ${path})\n")?
         }
         return 0
+    }
+    if cmd == "account" {
+        provide { http.Client.Host } {
+            let .Some(st) = stored_tokens() else { return 1 }
+            if arg_at(args, 1) == "reminders" {
+                if optional_str(args, "--interval-weeks") is .Some(weeks) {
+                    let out = std.bytes.Bytes.new()
+                    out.push_str("{\"interval_weeks\": ")
+                    out.push_str(weeks)
+                    out.push_str("}")
+                    let payload = try {
+                        out.to_str()?
+                    } catch {
+                        std.Malformed { .. } => "",
+                    }
+                    let echo = try {
+                        update_reminder_profile(st.access_token.clone(), payload)?
+                    } catch {
+                        skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line("account reminders", d, true)? }
+                        skylight_cli.api.ApiError.Api { detail: d } => { return fail_line("account reminders", d, false)? }
+                        _ => { return fail_line("account reminders", "the profile update failed", false)? }
+                    }
+                    render_doc(echo)?
+                    return 0
+                }
+                let doc = try {
+                    get_reminder_profile(st.access_token.clone())?
+                } catch {
+                    skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line("account reminders", d, true)? }
+                    skylight_cli.api.ApiError.Api { detail: d } => { return fail_line("account reminders", d, false)? }
+                    _ => { return fail_line("account reminders", "the profile fetch failed", false)? }
+                }
+                render_doc(doc)?
+                return 0
+            }
+            let doc = try {
+                get_user(st.access_token.clone())?
+            } catch {
+                skylight_cli.api.ApiError.Auth { detail: d } => { return fail_line("account", d, true)? }
+                skylight_cli.api.ApiError.Api { detail: d } => { return fail_line("account", d, false)? }
+                _ => { return fail_line("account", "the user fetch failed", false)? }
+            }
+            render_doc(doc)?
+            return 0
+        }
     }
     if cmd == "frames" {
         let sub = arg_at(args, 1)
