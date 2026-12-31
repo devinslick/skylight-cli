@@ -91,11 +91,13 @@ describe the old resource.
 ## Where the wire's truth lives
 
 The wire's source of truth is the OpenAPI spec in
-[skylight-community/skylight-api](https://github.com/skylight-community/skylight-api)
-(`skills/skylight-api/references/openapi.yaml`, every operation marked
-verified-live / captured / inferred, with per-domain digests beside it and a
-conformance matrix across the SDK, this CLI and the Home Assistant
-integration). The references below are the CLI's operating notes — how to
+[skylight-community/skylight-openapi](https://github.com/skylight-community/skylight-openapi)
+(rendered at
+[skylight-community.github.io/skylight-openapi](https://skylight-community.github.io/skylight-openapi/);
+`openapi.yaml` at the repo root, every operation marked verified-live /
+captured / disputed / inferred, with per-domain digests in `docs/` and a
+conformance matrix across the clients). The references below are the CLI's
+operating notes — how to
 drive the binary, what bit us. When a note and the spec disagree, the spec
 wins: settle the fact with a live probe, record it in the spec first, then
 correct the CLI. `docs/spec-audit.md` is the worked example — the 2026-12-29
@@ -128,7 +130,8 @@ proved the Messages delivery gate that way.
   `all_devices`/`all_profiles`, `sender_category_id` carried. The CLI sends
   all of this; other clients must too. Debug: `messages deliveries` is the
   render ledger — no row for a sent message means the gate, a row means
-  targeting. Full contract: the spec's `messages.md` digest in skylight-api
+  targeting. Full contract: the spec's `docs/messages.md` digest in
+  skylight-openapi
   (see "Where the wire's truth lives"), with the probing notes in
   [references/nudges-api.md](references/nudges-api.md).
 - Naive `--at` timestamps store as UTC; pass `Z`/offset-aware times. Send-now
